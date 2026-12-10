@@ -8,6 +8,7 @@ FAIL=0
 fail() { echo "::error::$1"; FAIL=$((FAIL+1)); }
 mkdir -p shots
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /')
+export SCREEN_H=$H
 n=0
 shot() { sleep "${2:-3}"; n=$((n+1)); adb exec-out screencap -p > "shots/$(printf %02d $n)-$1.png"; }
 ver() { adb shell dumpsys package $1 | grep -m1 -o "versionCode=[0-9]*" | cut -d= -f2; }
@@ -17,13 +18,16 @@ tapText() {
   adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
   adb shell cat /sdcard/u.xml > u.xml
   python3 - "$1" <<'PY'
-import re,sys,subprocess,html
+import re,sys,subprocess,html,os
 t=sys.argv[1]; x=open('u.xml',encoding='utf-8',errors='ignore').read()
+H=int(os.environ.get('SCREEN_H','2400'))
 for m in re.finditer(r'<node [^>]*>', x):
     n=m.group(0)
     lab=html.unescape(re.search(r'text="([^"]*)"',n).group(1)+'\n'+re.search(r'content-desc="([^"]*)"',n).group(1))
     if any(l.strip()==t for l in lab.split('\n')):
         b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1))))
+        cy=(b[1]+b[3])//2
+        if cy > H-280 or cy < 160: continue
         print('tap',t,b); subprocess.run(['adb','shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2)]); sys.exit(0)
 print('NOT FOUND',t); sys.exit(1)
 PY
@@ -75,12 +79,13 @@ else
 fi
 
 # 2) زرار GET لازم يوصل لشاشة التسطيب
-tab 0; sleep 3
+tab 1; sleep 3
 tapText "GET" || tapText "Get" || fail "GET button not found"
 for i in $(seq 1 30); do adb logcat -d | grep -q "CONFIRM_INSTALL" && break; sleep 3; done
 adb logcat -d | grep -q "CONFIRM_INSTALL" || fail "GET did not reach the install confirmation"
 shot install-confirm 2
-adb shell input keyevent KEYCODE_BACK
+adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell am start -n $PKG/.MainActivity; sleep 3
 tab 2; shot downloads 3
 
 # 3) مفيش crash والتطبيق شغال
