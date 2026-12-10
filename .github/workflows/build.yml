@@ -39,6 +39,10 @@ jobs:
           if os.path.exists(kts):
               s = open(kts).read()
               s += '\ndependencies {\n    implementation("androidx.work:work-runtime-ktx:2.10.0")\n}\n'
+              # من غير تصغير الكود: R8 بيشيل أجزاء من WorkManager والتطبيق بيقع
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                            'signingConfig = signingConfigs.getByName("debug")\n            isMinifyEnabled = false\n            isShrinkResources = false', 1)
+              assert 'isMinifyEnabled = false' in s, 'minify patch failed'
               open(kts, 'w').write(s)
           else:
               s = open(groovy).read()
