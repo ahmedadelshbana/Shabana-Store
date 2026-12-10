@@ -54,13 +54,14 @@ object Store {
     // ---------- الإعدادات ----------
     fun isAuto(ctx: Context) = prefs(ctx).getBoolean("auto", true)
     fun wifiOnly(ctx: Context) = prefs(ctx).getBoolean("wifiOnly", false)
-    fun interval(ctx: Context) = prefs(ctx).getInt("interval", 3)
-    fun lang(ctx: Context) = prefs(ctx).getString("lang", "ar") ?: "ar"
+    fun interval(ctx: Context) = prefs(ctx).getInt("interval", 1)
+    fun lang(ctx: Context) = prefs(ctx).getString("lang", "en") ?: "en"
+    fun theme(ctx: Context) = prefs(ctx).getString("theme", "system") ?: "system"
     fun t(ctx: Context, ar: String, en: String) = if (lang(ctx) == "en") en else ar
 
     fun settings(ctx: Context): Map<String, Any> = mapOf(
         "auto" to isAuto(ctx), "wifiOnly" to wifiOnly(ctx),
-        "interval" to interval(ctx), "lang" to lang(ctx),
+        "interval" to interval(ctx), "lang" to lang(ctx), "theme" to theme(ctx),
     )
 
     fun setSetting(ctx: Context, key: String, value: Any?) {

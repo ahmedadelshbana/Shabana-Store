@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'l10n.dart';
 
 const selfPkg = 'com.shabana.shabana_store';
+
+/// 'system' أو 'light' أو 'dark'
+final ValueNotifier<String> themeName = ValueNotifier('system');
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class AppItem {
@@ -66,7 +69,7 @@ class StoreCtl extends ChangeNotifier {
   String? error;
   bool canInstall = true;
   bool updatingAll = false;
-  Map<String, dynamic> settings = {'auto': true, 'wifiOnly': false, 'interval': 3, 'lang': 'ar'};
+  Map<String, dynamic> settings = {'auto': true, 'wifiOnly': false, 'interval': 1, 'lang': 'en', 'theme': 'system'};
   Map<String, dynamic> info = {};
   final busy = <String, Busy>{};
   final _waiters = <String, Completer<bool>>{};
@@ -82,7 +85,8 @@ class StoreCtl extends ChangeNotifier {
     ch.setMethodCallHandler(_onNative);
     try {
       settings = Map<String, dynamic>.from(await ch.invokeMethod('getSettings'));
-      lang.value = settings['lang'] ?? 'ar';
+      lang.value = settings['lang'] ?? 'en';
+      themeName.value = settings['theme'] ?? 'system';
     } catch (_) {}
     await load(refresh: true);
   }
@@ -91,7 +95,7 @@ class StoreCtl extends ChangeNotifier {
     final a = call.arguments is Map ? Map<String, dynamic>.from(call.arguments) : <String, dynamic>{};
     switch (call.method) {
       case 'progress':
-        busy[a['package']] = Busy(t('downloading', {'p': a['progress']}), a['progress']);
+        busy[a['package']] = Busy(t('downloading'), a['progress']);
         notifyListeners();
       case 'status':
         final pkg = a['package'] as String;
@@ -100,7 +104,7 @@ class StoreCtl extends ChangeNotifier {
             busy[pkg] = Busy(t('installing'));
             notifyListeners();
           case 'confirm':
-            busy[pkg] = Busy(t('waitingConfirm'));
+            busy[pkg] = Busy(t('waiting'));
             notifyListeners();
           case 'done':
             busy.remove(pkg);
@@ -144,7 +148,7 @@ class StoreCtl extends ChangeNotifier {
       info = Map<String, dynamic>.from(await ch.invokeMethod('info'));
     } on PlatformException catch (e) {
       if (apps.isEmpty) {
-        error = '${t('cantReach')}\n${e.message ?? ''}';
+        error = e.message ?? '';
       } else if (refresh) {
         toast(t('offline'), error: true);
       }
@@ -171,7 +175,7 @@ class StoreCtl extends ChangeNotifier {
       return false;
     }
     if (busy.containsKey(a.pkg)) return false;
-    busy[a.pkg] = Busy(t('starting'), 0);
+    busy[a.pkg] = Busy(t('downloading'), 0);
     notifyListeners();
     final done = Completer<bool>();
     _waiters[a.pkg] = done;
@@ -214,12 +218,13 @@ class StoreCtl extends ChangeNotifier {
   Future<void> setSetting(String key, Object value) async {
     settings[key] = value;
     if (key == 'lang') lang.value = value as String;
+    if (key == 'theme') themeName.value = value as String;
     notifyListeners();
     await ch.invokeMethod('setSetting', {'key': key, 'value': value});
   }
 
   Future<void> checkNow() async {
-    toast(t('checkStarted'));
+    toast(t('checking'));
     await ch.invokeMethod('checkNow');
     await load(refresh: true);
   }
@@ -237,10 +242,12 @@ class StoreCtl extends ChangeNotifier {
     messengerKey.currentState
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(msg),
-        backgroundColor: error ? const Color(0xFF5A2A26) : const Color(0xFF12313F),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        content: Row(children: [
+          Icon(error ? Icons.error_outline_rounded : Icons.check_circle_rounded,
+              color: error ? const Color(0xFFFF8A7A) : const Color(0xFF4FD1BA), size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(msg)),
+        ]),
       ));
   }
 }

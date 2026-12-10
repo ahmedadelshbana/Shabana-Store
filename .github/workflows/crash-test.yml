@@ -4,6 +4,9 @@ on:
   push:
     branches: [ci-debug]
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -50,7 +53,7 @@ jobs:
         run: |
           flutter pub get
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
-          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build apk --release --build-number=99999
 
       - name: Enable KVM
         run: |
@@ -58,19 +61,22 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run on emulator and capture crash
+      - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          disable-animations: true
-          script: |
-            adb install -r app_build/build/app/outputs/flutter-apk/app-release.apk
-            adb logcat -c
-            adb shell am start -n com.shabana.shabana_store/.MainActivity
-            sleep 25
-            echo "=====CRASH====="; adb logcat -d -b crash || true
-            echo "=====FATAL====="; adb logcat -d | grep -A60 -E "FATAL EXCEPTION|AndroidRuntime" | head -150 || true
-            echo "=====FLUTTER====="; adb logcat -d -s flutter:* | head -60 || true
-            adb shell pidof com.shabana.shabana_store && echo "APP IS RUNNING" || echo "APP NOT RUNNING"
+          profile: pixel_6
+          disable-animations: false
+          script: bash ci/emu-test.sh
+
+      - name: Upload screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la shots || exit 0
+          gh release view ci-shots -R "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create ci-shots -R "${{ github.repository }}" --prerelease --latest=false --target ci-debug --title "CI screenshots" --notes "Emulator screenshots"
+          gh release upload ci-shots shots/*.png --clobber -R "${{ github.repository }}"

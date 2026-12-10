@@ -114,10 +114,10 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
             )
         }
 
-        /** تشييك دلوقتي (من الإعدادات). */
-        fun checkNow(ctx: Context) {
+        /** تشييك دلوقتي. manual = true من زرار "شيّك دلوقتي"، false لما المتجر يتفتح. */
+        fun checkNow(ctx: Context, manual: Boolean = true) {
             val req = OneTimeWorkRequestBuilder<UpdateWorker>()
-                .setInputData(androidx.work.workDataOf("manual" to true))
+                .setInputData(androidx.work.workDataOf("manual" to manual))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()

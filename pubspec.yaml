@@ -1,7 +1,7 @@
 name: shabana_store
 description: Shabana Store — installs and auto-updates Shabana apps on Android TV and phones.
 publish_to: 'none'
-version: 2.0.1+1
+version: 3.0.0+1
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -11,8 +11,6 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  google_fonts: ^6.2.1
-  flutter_animate: ^4.5.0
 
 dev_dependencies:
   flutter_test:
@@ -22,3 +20,24 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Inter-ExtraBold.ttf
+          weight: 800
+    - family: PlexArabic
+      fonts:
+        - asset: assets/fonts/PlexArabic-Regular.ttf
+        - asset: assets/fonts/PlexArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlexArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlexArabic-Bold.ttf
+          weight: 700

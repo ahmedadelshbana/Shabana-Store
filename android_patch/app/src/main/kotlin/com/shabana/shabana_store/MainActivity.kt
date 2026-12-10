@@ -31,6 +31,10 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UpdateWorker.schedule(this)
+        // أول ما المتجر يتفتح: لو بقاله أكتر من 20 دقيقة مشيّكش، يشيّك ويحدّث في الخلفية
+        if (Store.isAuto(this) && System.currentTimeMillis() - Store.lastChecked(this) > 20 * 60 * 1000L) {
+            UpdateWorker.checkNow(this, manual = false)
+        }
         if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }

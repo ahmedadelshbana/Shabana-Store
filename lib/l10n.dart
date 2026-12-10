@@ -1,93 +1,99 @@
 import 'package:flutter/foundation.dart';
 
-/// اللغة الحالية: 'ar' أو 'en'
-final ValueNotifier<String> lang = ValueNotifier('ar');
+/// اللغة الحالية: 'en' (الافتراضي) أو 'ar'
+final ValueNotifier<String> lang = ValueNotifier('en');
 
-bool get isEn => lang.value == 'en';
+bool get isEn => lang.value != 'ar';
 
 const _s = <String, List<String>>{
-  // [عربي, English]
-  'tagline': ['كل تطبيقاتك في مكان واحد', 'All your apps in one place'],
-  'checking': ['بيشيك على التحديثات...', 'Checking for updates...'],
-  'updatesCount': ['فيه {n} تحديث جديد', '{n} updates available'],
-  'oneUpdate': ['فيه تحديث جديد', '1 update available'],
-  'allUpToDate': ['كله محدّث', 'Everything is up to date'],
-  'autoOn': ['التحديث التلقائي شغال كل {h} ساعة', 'Auto-update runs every {h}h'],
-  'autoOff': ['التحديث التلقائي متوقف', 'Auto-update is off'],
-  'updateAll': ['حدّث الكل', 'Update all'],
-  'updatingAll': ['بيحدّث الكل...', 'Updating all...'],
-  'myApps': ['التطبيقات', 'Apps'],
-  'install': ['تثبيت', 'Install'],
-  'update': ['تحديث', 'Update'],
-  'open': ['فتح', 'Open'],
-  'uninstall': ['مسح', 'Uninstall'],
-  'upToDate': ['محدّث', 'Up to date'],
-  'soon': ['قريبًا', 'Coming soon'],
-  'installed': ['مثبّت', 'Installed'],
-  'available': ['متاح', 'Available'],
-  'notInstalled': ['مش مثبّت', 'Not installed'],
-  'newBadge': ['جديد', 'NEW'],
-  'autoBadge': ['تحديث تلقائي', 'Auto-updates'],
-  'downloading': ['بينزّل {p}%', 'Downloading {p}%'],
-  'starting': ['بيبدأ...', 'Starting...'],
-  'installing': ['بيسطّب...', 'Installing...'],
-  'waitingConfirm': ['مستني موافقتك...', 'Waiting for you...'],
-  'installedOk': ['اتسطب بنجاح ✓', 'Installed successfully ✓'],
-  'failed': ['فشل', 'Failed'],
-  'downloadFailed': ['فشل التنزيل', 'Download failed'],
-  'offline': ['مفيش نت، دي آخر نسخة محفوظة', 'Offline — showing saved data'],
-  'cantReach': ['مش قادر يوصل للمتجر. اتأكد من النت.', "Can't reach the store. Check your connection."],
-  'retry': ['جرّب تاني', 'Retry'],
-  'permTitle': ['فعّل صلاحية التثبيت', 'Allow installing apps'],
-  'permBody': [
-    'علشان المتجر يقدر يسطّب ويحدّث، فعّل "السماح من المصدر ده" مرة واحدة بس.',
-    'To install and update apps, enable "Allow from this source" once.'
-  ],
-  'enable': ['فعّل', 'Enable'],
-  'oldAndroid': [
-    'الجهاز ده أقدم من Android 12: التحديثات هتنزل لوحدها، بس هيطلب منك تدوس "تحديث".',
-    'This device is older than Android 12: updates download automatically, but need one tap to install.'
-  ],
-  'outsideInstall': [
-    'متسطب من برّه المتجر: أول تحديث هيطلب موافقتك، وبعد كده هيبقى أوتوماتيك.',
-    'Installed outside the store: the first update needs your OK, then it becomes automatic.'
-  ],
-  'whatsNew': ['الجديد', "What's new"],
-  'history': ['سجل النسخ', 'Version history'],
-  'noNotes': ['تحسينات وإصلاحات', 'Improvements and fixes'],
-  'about': ['عن التطبيق', 'About'],
-  'version': ['النسخة', 'Version'],
-  'size': ['الحجم', 'Size'],
-  'updated': ['آخر تحديث', 'Updated'],
-  'settings': ['الإعدادات', 'Settings'],
-  'updatesSection': ['التحديثات', 'Updates'],
-  'autoUpdate': ['تحديث تلقائي', 'Auto-update'],
-  'autoUpdateSub': ['ينزّل ويسطّب التحديثات لوحده', 'Download and install updates automatically'],
-  'wifiOnly': ['على الواي فاي بس', 'Wi-Fi only'],
-  'wifiOnlySub': ['مايستخدمش باقة الموبايل', "Don't use mobile data"],
-  'checkEvery': ['يشيك كل', 'Check every'],
-  'hours': ['{h} ساعة', '{h}h'],
-  'checkNow': ['شيّك دلوقتي', 'Check now'],
-  'checkStarted': ['بيشيك دلوقتي...', 'Checking now...'],
-  'language': ['اللغة', 'Language'],
-  'recent': ['آخر التحديثات', 'Recent updates'],
-  'noRecent': ['لسه مفيش تحديثات', 'No updates yet'],
-  'auto': ['تلقائي', 'auto'],
-  'manual': ['يدوي', 'manual'],
-  'aboutStore': ['عن المتجر', 'About the store'],
-  'device': ['الجهاز', 'Device'],
-  'silentYes': ['التحديث بيتسطب من غير ما تدوس ✓', 'Updates install silently ✓'],
-  'silentNo': ['التحديث محتاج ضغطة موافقة', 'Updates need one tap to install'],
-  'madeBy': ['صنع بواسطة أحمد شبانة', 'Made by Ahmed Shabana'],
-  'justNow': ['دلوقتي', 'just now'],
-  'minAgo': ['من {n} دقيقة', '{n} min ago'],
-  'hourAgo': ['من {n} ساعة', '{n}h ago'],
-  'dayAgo': ['من {n} يوم', '{n}d ago'],
-  'lastCheck': ['آخر تشييك {t}', 'Last checked {t}'],
+  // [English, عربي]
+  'discover': ['Discover', 'اكتشف'],
+  'updates': ['Updates', 'التحديثات'],
+  'settings': ['Settings', 'الإعدادات'],
+  'featured': ['FEATURED', 'مميّز'],
+  'updateReady': ['UPDATE AVAILABLE', 'فيه تحديث'],
+  'newApp': ['NEW', 'جديد'],
+  'allApps': ['All apps', 'كل التطبيقات'],
+  'yourApps': ['Installed', 'المثبّتة'],
+  'install': ['Get', 'تثبيت'],
+  'update': ['Update', 'تحديث'],
+  'open': ['Open', 'فتح'],
+  'uninstall': ['Uninstall', 'مسح'],
+  'upToDate': ['Latest', 'محدّث'],
+  'soon': ['Soon', 'قريبًا'],
+  'updateAll': ['Update all', 'حدّث الكل'],
+  'updatesAvail': ['{n} updates available', 'فيه {n} تحديث'],
+  'oneUpdate': ['1 update available', 'فيه تحديث واحد'],
+  'allUpToDate': ['All apps are up to date', 'كل التطبيقات محدّثة'],
+  'autoOnShort': ['Auto-update on', 'التحديث التلقائي شغال'],
+  'autoOffShort': ['Auto-update off', 'التحديث التلقائي مقفول'],
+  'autoEvery': ['Checks every {h}h and installs in the background', 'بيشيك كل {h} ساعة وبيسطّب في الخلفية'],
+  'autoDisabled': ['Turn it on to keep your apps updated automatically', 'شغّله علشان تطبيقاتك تتحدّث لوحدها'],
+  'silentNote': ['Updates install silently on this device', 'التحديثات بتتسطب من غير ما تدوس على الجهاز ده'],
+  'tapNote': ['This device needs one tap to install each update', 'الجهاز ده محتاج ضغطة واحدة لكل تحديث'],
+  'lastCheck': ['Last checked {t}', 'آخر تشييك {t}'],
+  'never': ['Not checked yet', 'لسه ماشيّكش'],
+  'checkNow': ['Check now', 'شيّك دلوقتي'],
+  'checking': ['Checking…', 'بيشيك…'],
+  'pending': ['Pending', 'مستني التحديث'],
+  'recentlyUpdated': ['Recently updated', 'اتحدّثت مؤخرًا'],
+  'noRecent': ['No updates yet', 'لسه مفيش تحديثات'],
+  'auto': ['Automatic', 'تلقائي'],
+  'manual': ['Manual', 'يدوي'],
+  'installedOk': ['Installed ✓', 'اتسطب ✓'],
+  'failed': ['Failed', 'فشل'],
+  'downloadFailed': ['Download failed', 'فشل التنزيل'],
+  'offline': ["You're offline — showing saved data", 'مفيش نت، دي آخر نسخة محفوظة'],
+  'cantReach': ["Can't reach the store", 'مش قادر يوصل للمتجر'],
+  'cantReachSub': ['Check your connection and try again.', 'اتأكد من النت وجرّب تاني.'],
+  'retry': ['Try again', 'جرّب تاني'],
+  'permTitle': ['Allow app installs', 'اسمح بتثبيت التطبيقات'],
+  'permBody': ['Enable “Allow from this source” once so the store can install and update apps.',
+      'فعّل "السماح من المصدر ده" مرة واحدة علشان المتجر يقدر يسطّب ويحدّث.'],
+  'enable': ['Enable', 'فعّل'],
+  'outsideInstall': ['Installed outside the store — the first update needs your OK, then it’s automatic.',
+      'متسطب من برّه المتجر: أول تحديث هيطلب موافقتك، وبعدها هيبقى أوتوماتيك.'],
+  'whatsNew': ["What's New", 'الجديد'],
+  'history': ['Version History', 'سجل النسخ'],
+  'about': ['About this app', 'عن التطبيق'],
+  'noNotes': ['Improvements and bug fixes.', 'تحسينات وإصلاحات.'],
+  'version': ['VERSION', 'النسخة'],
+  'size': ['SIZE', 'الحجم'],
+  'updated': ['UPDATED', 'آخر تحديث'],
+  'autoCol': ['UPDATES', 'التحديث'],
+  'autoYes': ['Auto', 'تلقائي'],
+  'autoNo': ['Manual', 'يدوي'],
+  'installedV': ['Installed {v}', 'مثبّت {v}'],
+  'appearance': ['Appearance', 'الشكل'],
+  'system': ['System', 'النظام'],
+  'light': ['Light', 'فاتح'],
+  'dark': ['Dark', 'غامق'],
+  'language': ['Language', 'اللغة'],
+  'autoUpdates': ['Automatic updates', 'التحديث التلقائي'],
+  'autoUpdate': ['Auto-update apps', 'تحديث التطبيقات تلقائيًا'],
+  'autoUpdateSub': ['Download and install updates in the background', 'ينزّل ويسطّب التحديثات في الخلفية'],
+  'wifiOnly': ['Over Wi-Fi only', 'على الواي فاي بس'],
+  'wifiOnlySub': ["Don't use mobile data", 'مايستخدمش باقة الموبايل'],
+  'checkEvery': ['Check every', 'يشيك كل'],
+  'hours': ['{h}h', '{h} س'],
+  'aboutStore': ['About', 'عن المتجر'],
+  'device': ['Device', 'الجهاز'],
+  'storeVersion': ['Store version', 'نسخة المتجر'],
+  'silentInstall': ['Silent install', 'تثبيت صامت'],
+  'supported': ['Supported', 'مدعوم'],
+  'needsTap': ['Needs a tap', 'محتاج ضغطة'],
+  'madeBy': ['Made with care by Ahmed Shabana', 'صنع بواسطة أحمد شبانة'],
+  'justNow': ['just now', 'دلوقتي'],
+  'minAgo': ['{n} min ago', 'من {n} دقيقة'],
+  'hourAgo': ['{n}h ago', 'من {n} ساعة'],
+  'dayAgo': ['{n}d ago', 'من {n} يوم'],
+  'downloading': ['Downloading', 'بينزّل'],
+  'installing': ['Installing', 'بيسطّب'],
+  'waiting': ['Waiting for you', 'مستني موافقتك'],
 };
 
 String t(String key, [Map<String, Object> args = const {}]) {
-  var s = _s[key]?[isEn ? 1 : 0] ?? key;
+  var s = _s[key]?[isEn ? 0 : 1] ?? key;
   args.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
   return s;
 }
@@ -98,4 +104,17 @@ String ago(DateTime d) {
   if (diff.inHours < 1) return t('minAgo', {'n': diff.inMinutes});
   if (diff.inDays < 1) return t('hourAgo', {'n': diff.inHours});
   return t('dayAgo', {'n': diff.inDays});
+}
+
+const _monthsEn = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+const _daysEn = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const _monthsAr = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const _daysAr = ['الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت', 'الحد'];
+
+/// "THURSDAY, DECEMBER 10" زي App Store
+String todayLine() {
+  final d = DateTime.now();
+  return isEn
+      ? '${_daysEn[d.weekday - 1]}, ${_monthsEn[d.month - 1]} ${d.day}'
+      : '${_daysAr[d.weekday - 1]} ${d.day} ${_monthsAr[d.month - 1]}';
 }
