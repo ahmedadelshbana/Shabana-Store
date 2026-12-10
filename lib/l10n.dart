@@ -20,7 +20,7 @@ const _s = <String, List<String>>{
   'noResults': ['No apps match', 'مفيش تطبيقات بالشكل ده'],
   'noResultsSub': ['Try another word or filter.', 'جرّب كلمة أو فلتر تاني.'],
   'inProgress': ['In progress', 'شغّال دلوقتي'],
-  'failedSec': ['Failed', 'فشلت'],
+  'failedSec': ['Not installed', 'ماتسطبش'],
   'completed': ['Completed', 'خلصت'],
   'clear': ['Clear', 'مسح'],
   'cancel': ['Cancel', 'إلغاء'],

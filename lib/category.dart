@@ -19,7 +19,11 @@ class CategoryPage extends StatelessWidget {
     final top = MediaQuery.paddingOf(context).top;
     final c = category.color;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Theme.of(context).brightness == Brightness.dark ? Brightness.light : Brightness.dark,
+      ),
       child: Scaffold(
       body: ListenableBuilder(
         listenable: StoreCtl.i,
