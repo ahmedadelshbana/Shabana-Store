@@ -55,7 +55,7 @@ tap $((W/2)) $navY; shot updates-after 4
 # عربي
 adb shell cmd uimode night no
 tap $((W*5/6)) $navY; sleep 2
-tap $((W/4)) $((H*503/1000)); shot settings-ar 4
+tap $((W/4)) $((H*476/1000)); shot settings-ar 4
 tap $((W*5/6)) $navY; sleep 1
 tap $((W/6)) $navY; shot discover-ar 4
 
