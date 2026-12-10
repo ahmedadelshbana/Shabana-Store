@@ -92,4 +92,4 @@ jobs:
           git log -1 --pretty=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt || true
           gh release create "store-${{ github.run_number }}" store.apk \
             -R "${{ github.repository }}" \
-            --title "Shabana Store $VERSION" --notes-file notes.txt
+            --title "Shabana Store $VERSION" --notes-file notes.txt --latest
