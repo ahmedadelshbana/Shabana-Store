@@ -52,14 +52,17 @@ class StoreApp extends StatelessWidget {
           const SingleActivator(LogicalKeyboardKey.select): const ActivateIntent(),
         },
         builder: (context, child) {
-          final p = context.p;
-          SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            systemNavigationBarColor: Colors.transparent,
-            statusBarIconBrightness: p.dark ? Brightness.light : Brightness.dark,
-            systemNavigationBarIconBrightness: p.dark ? Brightness.light : Brightness.dark,
-          ));
-          return child!;
+          final dark = Theme.of(context).brightness == Brightness.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+              statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+              statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+              systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            ),
+            child: child!,
+          );
         },
         home: const Shell(),
       ),
@@ -95,7 +98,15 @@ class _ShellState extends State<Shell> {
       child: KeyedSubtree(key: ValueKey(tab), child: _pages[tab]),
     );
 
-    return Scaffold(
+    final dark = p.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      ),
+      child: Scaffold(
       extendBody: true,
       body: ListenableBuilder(
         listenable: StoreCtl.i,
@@ -124,6 +135,7 @@ class _ShellState extends State<Shell> {
           ]);
         },
       ),
+    ),
     );
   }
 }

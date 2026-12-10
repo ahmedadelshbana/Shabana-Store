@@ -40,7 +40,10 @@ class AppRow extends StatelessWidget {
     final busy = StoreCtl.i.busy[app.pkg];
 
     final meta = <String>[
-      if (app.hasUpdate) '${app.installedName} → ${app.versionName}'
+      if (app.hasUpdate)
+        (app.installedName == app.versionName
+            ? '${app.versionName}  ·  build ${app.installedCode} → ${app.versionCode}'
+            : '${app.installedName} → ${app.versionName}')
       else if (app.installed) t('installedV', {'v': app.installedName ?? ''})
       else if (app.versionName.isNotEmpty) app.versionName,
       if (app.sizeText.isNotEmpty && !app.installed || app.hasUpdate) app.sizeText,

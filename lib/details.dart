@@ -135,7 +135,7 @@ class _DetailsPageState extends State<DetailsPage> {
                   Reveal(index: 1, child: SectionHeader(t('whatsNew'))),
                   Reveal(
                     index: 2,
-                    child: Group(padding: const EdgeInsets.all(16), children: [
+                    child: Group(padding: const EdgeInsets.all(16), dividers: false, children: [
                       Row(children: [
                         Text(app.versionName.isEmpty ? '—' : app.versionName,
                             textDirection: TextDirection.ltr, style: T.headline.copyWith(color: p.accent)),

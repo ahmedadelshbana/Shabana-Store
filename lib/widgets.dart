@@ -46,9 +46,10 @@ class _PressableState extends State<Pressable> {
       enabled: widget.onTap != null,
       autofocus: widget.autofocus,
       mouseCursor: widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
-      onFocusChange: (v) {
+      onFocusChange: (v) => widget.onFocus?.call(v),
+      // الإطار والتكبير بيظهروا بس لما بتتنقّل بالريموت أو الكيبورد، مش باللمس
+      onShowFocusHighlight: (v) {
         setState(() => focused = v);
-        widget.onFocus?.call(v);
         if (v) {
           Scrollable.ensureVisible(context,
               alignment: 0.5, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
@@ -420,7 +421,7 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
               if (leading != null)
                 PositionedDirectional(start: -6, top: 5, child: leading!),
               if (trailing != null)
-                PositionedDirectional(end: 0, top: 5, child: trailing!),
+                PositionedDirectional(end: 0, bottom: 6 + 6 * big, child: trailing!),
               // العنوان الكبير
               PositionedDirectional(
                 start: 0,

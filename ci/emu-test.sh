@@ -51,6 +51,12 @@ for i in $(seq 1 24); do
 done
 echo "=====RADIO AFTER====="; adb shell dumpsys package com.shabana.shabana_radio | grep -E "versionCode|installerPackageName|lastUpdateTime" | head -4
 tap $((W/2)) $navY; shot updates-after 4
+# عربي
+adb shell cmd uimode night no
+tap $((W*5/6)) $navY; sleep 2
+tap $((W/4)) $((H*503/1000)); shot settings-ar 4
+tap $((W*5/6)) $navY; sleep 1
+tap $((W/6)) $navY; shot discover-ar 4
 
 echo "=====CRASH====="; adb logcat -d -b crash
 echo "=====FLUTTER====="; adb logcat -d -s flutter:* | grep -v Impeller | head -60
