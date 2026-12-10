@@ -2,6 +2,7 @@ name: Build Store APK
 
 on:
   push:
+    branches: [main]
     paths-ignore: ['apps.json', 'icons/**', 'README.md']
   workflow_dispatch:
 
