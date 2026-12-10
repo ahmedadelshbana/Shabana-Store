@@ -1,0 +1,25 @@
+{
+  "apps": [
+    {
+      "id": "radio",
+      "package": "com.shabana.shabana_radio",
+      "name": "Shabana Radio",
+      "description": "راديو مصر والعراق، القرآن والقرّاء، مواقيت الصلاة والقبلة والأذكار",
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/radio.png"
+    },
+    {
+      "id": "playbox",
+      "package": "com.shabana.shabana_playbox",
+      "name": "Shabana Playbox",
+      "description": "مشغّل IPTV بحساب Xtream للتليفزيون والموبايل",
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/playbox.png"
+    },
+    {
+      "id": "store",
+      "package": "com.shabana.shabana_store",
+      "name": "Shabana Store",
+      "description": "متجر تطبيقات شبانة، بيحدّث كل التطبيقات لوحده",
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/store.png"
+    }
+  ]
+}
