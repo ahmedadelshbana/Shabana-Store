@@ -25,6 +25,15 @@ jobs:
           channel: stable
           cache: true
 
+      # كاش Gradle علشان مايحمّلش كل حاجة من Maven كل مرة
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-store-v1
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Create Android project and copy app files
         run: |
           flutter create --org com.shabana --project-name shabana_store --platforms=android app_build
@@ -56,7 +65,7 @@ jobs:
           flutter pub get
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
           # بيعيد لو Maven/Gradle وقع من النت
-          for i in 1 2 3; do flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 && break; echo "build failed, retry $i"; sleep 45; done
+          for i in 1 2 3 4; do flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 && break; echo "build failed, retry $i"; sleep 90; done
           test -f build/app/outputs/flutter-apk/app-release.apk
 
       # توقيع ثابت (المفتاح في GitHub Secrets): كل نسخة جديدة تتسطب فوق القديمة
