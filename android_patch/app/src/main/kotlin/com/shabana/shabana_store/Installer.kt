@@ -135,6 +135,32 @@ object Installer {
         }
     }
 
+    /** التطبيقات اللي ظهرلها شاشة الموافقة (علشان نفرّق بين "المستخدم لغى" و"الجهاز رفض") */
+    val confirmShown: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    /** خطة بديلة: نفتح شاشة التسطيب العادية بتاعة النظام */
+    fun installViaIntent(ctx: Context, file: File, name: String): Boolean {
+        if (!file.exists()) return false
+        return try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+            val i = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (MainActivity.visible) {
+                ctx.startActivity(i)
+            } else {
+                var flags = PendingIntent.FLAG_UPDATE_CURRENT
+                if (Build.VERSION.SDK_INT >= 23) flags = flags or PendingIntent.FLAG_IMMUTABLE
+                notify(ctx, name.hashCode(), Store.t(ctx, "تحديث $name جاهز", "$name update ready"),
+                    Store.t(ctx, "اضغط علشان تسطّبه", "Tap to install"),
+                    PendingIntent.getActivity(ctx, name.hashCode(), i, flags))
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun canInstall(ctx: Context) =
         Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
 
@@ -198,6 +224,7 @@ class InstallReceiver : BroadcastReceiver() {
         val t = { ar: String, en: String -> Store.t(ctx, ar, en) }
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                Installer.confirmShown.add(pkg)
                 val confirm = (intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (MainActivity.visible) {
@@ -212,6 +239,7 @@ class InstallReceiver : BroadcastReceiver() {
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "confirm"))
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                Installer.confirmShown.remove(pkg)
                 intent.getStringExtra("file")?.let { java.io.File(it).delete() }
                 Store.addLog(ctx, name, version, auto)
                 if (!MainActivity.visible) {
@@ -221,9 +249,21 @@ class InstallReceiver : BroadcastReceiver() {
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "done"))
             }
             else -> {
-                intent.getStringExtra("file")?.let { java.io.File(it).delete() }
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
-                val text = failureText(ctx, status, msg)
+                val userCancelled = Installer.confirmShown.remove(pkg) && status == PackageInstaller.STATUS_FAILURE_ABORTED
+                val hardFail = status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
+                    status == PackageInstaller.STATUS_FAILURE_STORAGE ||
+                    status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ||
+                    msg.contains("signature", true) || msg.contains("UPDATE_INCOMPATIBLE")
+                val path = intent.getStringExtra("file")
+                // الجهاز رفض التسطيب الصامت (زي Xiaomi/HyperOS): نفتح شاشة التسطيب العادية
+                if (!userCancelled && !hardFail && path != null &&
+                    Installer.installViaIntent(ctx, java.io.File(path), name)) {
+                    MainActivity.send("status", mapOf("package" to pkg, "status" to "fallback"))
+                    return
+                }
+                path?.let { java.io.File(it).delete() }
+                val text = failureText(ctx, status, msg) + " [${status}]"
                 if (status != PackageInstaller.STATUS_FAILURE_ABORTED && !MainActivity.visible) {
                     Installer.notify(ctx, nid, t("تحديث $name مانجحش", "$name update failed"), text, null)
                 }

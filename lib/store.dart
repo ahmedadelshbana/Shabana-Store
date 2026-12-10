@@ -111,9 +111,15 @@ class StoreCtl extends ChangeNotifier {
             _finish(pkg, true);
             toast(t('installedOk'));
             await load(refresh: false);
+          case 'fallback':
+            // الجهاز طلب شاشة التسطيب العادية
+            busy.remove(pkg);
+            _finish(pkg, false);
+            notifyListeners();
           case 'cancelled':
             busy.remove(pkg);
             _finish(pkg, false);
+            if (a['message'] != null) toast(a['message'], error: true);
             notifyListeners();
           case 'failed':
             busy.remove(pkg);
