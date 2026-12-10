@@ -7,7 +7,14 @@
       "description": "راديو مصر والعراق، القرآن والقرّاء، مواقيت الصلاة والقبلة والأذكار",
       "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/radio.png",
       "description_en": "Egyptian & Iraqi radio, Quran reciters, prayer times, qibla and azkar",
-      "color": "#5ED6C1"
+      "color": "#5ED6C1",
+      "category": "audio",
+      "tagline_en": "Egyptian & Iraqi radio with the Quran, prayer times and azkar",
+      "tagline": "راديو مصر والعراق مع القرآن ومواقيت الصلاة والأذكار",
+      "platforms": [
+        "phone",
+        "tv"
+      ]
     },
     {
       "id": "playbox",
@@ -16,7 +23,14 @@
       "description": "مشغّل IPTV بحساب Xtream للتليفزيون والموبايل",
       "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/playbox.png",
       "description_en": "IPTV player with Xtream login for TV and phones",
-      "color": "#8C7CF0"
+      "color": "#8C7CF0",
+      "category": "tv",
+      "tagline_en": "Live TV, movies and series from your Xtream account",
+      "tagline": "قنوات وأفلام ومسلسلات من حساب Xtream بتاعك",
+      "platforms": [
+        "phone",
+        "tv"
+      ]
     },
     {
       "id": "store",
@@ -25,7 +39,44 @@
       "description": "متجر تطبيقات شبانة، بيحدّث كل التطبيقات لوحده",
       "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/store.png",
       "description_en": "Shabana's app store — keeps every app updated automatically",
-      "color": "#E8C77A"
+      "color": "#E8C77A",
+      "category": "tools",
+      "tagline_en": "Every Shabana app, always up to date",
+      "tagline": "كل تطبيقات شبانة ودايمًا محدّثة",
+      "platforms": [
+        "phone",
+        "tv"
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "id": "tv",
+      "name": "TV & Video",
+      "name_ar": "تليفزيون وفيديو",
+      "icon": "tv",
+      "color": "#7B6CF6"
+    },
+    {
+      "id": "audio",
+      "name": "Radio & Quran",
+      "name_ar": "راديو وقرآن",
+      "icon": "radio",
+      "color": "#16B39A"
+    },
+    {
+      "id": "sports",
+      "name": "Sports",
+      "name_ar": "رياضة",
+      "icon": "sports",
+      "color": "#F0703A"
+    },
+    {
+      "id": "tools",
+      "name": "Tools",
+      "name_ar": "أدوات",
+      "icon": "tools",
+      "color": "#E0A21B"
     }
   ]
 }
