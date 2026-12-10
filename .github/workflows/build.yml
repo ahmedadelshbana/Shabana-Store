@@ -55,7 +55,9 @@ jobs:
         run: |
           flutter pub get
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
-          flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64
+          # بيعيد لو Maven/Gradle وقع من النت
+          for i in 1 2 3; do flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 && break; echo "build failed, retry $i"; sleep 45; done
+          test -f build/app/outputs/flutter-apk/app-release.apk
 
       # توقيع ثابت (المفتاح في GitHub Secrets): كل نسخة جديدة تتسطب فوق القديمة
       - name: Sign APK with fixed key
