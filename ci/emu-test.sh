@@ -41,6 +41,7 @@ tap $((W/2)) $((H*30/100));    shot details-light 3
 adb shell cmd uimode night yes
 shot details-dark 4
 adb shell input keyevent KEYCODE_BACK
+shot after-back 3
 
 # نستنى التحديث الأوتوماتيك اللي بيشتغل أول ما المتجر يتفتح
 for i in $(seq 1 24); do
