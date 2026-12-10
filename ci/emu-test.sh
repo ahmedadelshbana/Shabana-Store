@@ -10,16 +10,21 @@ shot() { sleep "${2:-3}"; adb exec-out screencap -p > "shots/$1.png"; }
 tap() { adb shell input tap "$1" "$2"; }
 navY=$((H - 150))
 
+# نقفل رسايل "مش بيستجيب" بتاعة الـ emulator
+adb shell settings put global hide_error_dialogs 1
+sleep 20
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
 adb install -r -g "$APK"
 adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
 
 # نسخة قديمة من Radio "متسطبة من المتجر" علشان نشوف هيتحدث لوحده ولا لأ
-curl -sfL -o radio-old.apk "https://github.com/ahmedadelshbana/Shabana-Store/releases/download/radio-12/radio.apk" \
+curl -sfL -o radio-old.apk "https://github.com/ahmedadelshbana/Shabana-Store/releases/download/radio-13/radio.apk" \
   && adb install -r -i $PKG radio-old.apk
 echo "=====RADIO BEFORE====="; adb shell dumpsys package com.shabana.shabana_radio | grep -E "versionCode|installerPackageName" | head -3
 
 adb shell cmd uimode night no
 adb logcat -c
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
 adb shell am start -n $PKG/.MainActivity
 shot discover-light 12
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 400
@@ -41,7 +46,7 @@ adb shell input keyevent KEYCODE_BACK
 for i in $(seq 1 24); do
   v=$(adb shell dumpsys package com.shabana.shabana_radio | grep -m1 versionCode | sed 's/.*versionCode=\([0-9]*\).*/\1/')
   echo "radio versionCode=$v"
-  [ -n "$v" ] && [ "$v" -gt 12 ] && break
+  [ -n "$v" ] && [ "$v" -gt 13 ] && break
   sleep 5
 done
 echo "=====RADIO AFTER====="; adb shell dumpsys package com.shabana.shabana_radio | grep -E "versionCode|installerPackageName|lastUpdateTime" | head -4

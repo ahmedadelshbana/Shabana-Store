@@ -21,7 +21,7 @@ class DiscoverPage extends StatelessWidget {
       listenable: StoreCtl.i,
       builder: (context, _) {
         final s = StoreCtl.i;
-        final featured = [...s.apps.where((a) => a.apkUrl != null)]
+        final featured = [...s.apps.where((a) => a.apkUrl != null && !a.isSelf)]
           ..sort((a, b) => (b.hasUpdate ? 1 : 0) - (a.hasUpdate ? 1 : 0));
         return RefreshIndicator(
           color: context.p.accent,
