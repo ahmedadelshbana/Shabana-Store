@@ -108,6 +108,10 @@ class CapsuleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
+    // على التليفزيون الزرار أكبر
+    final k = isTv.value ? 1.25 : 1.0;
+    final width = this.width * k;
+    final height = this.height * k;
     final c = color ?? p.accent;
     final isBusy = busy != null;
     final disabled = onTap == null && !isBusy;

@@ -37,7 +37,7 @@ class AppRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final act = AppAction.of(app);
-    final busy = StoreCtl.i.busy[app.pkg];
+    final busy = StoreCtl.i.busyOf(app.pkg);
 
     final meta = <String>[
       if (app.hasUpdate)

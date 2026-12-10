@@ -24,21 +24,57 @@ object Installer {
     const val CHANNEL = "updates"
     const val CHANNEL_PROGRESS = "progress"
 
-    /** التطبيقات اللي بتتنزّل دلوقتي (علشان مايتنزلش نفس التطبيق مرتين). */
-    private val busy: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    /**
+     * التطبيقات اللي شغالين عليها: من أول التنزيل لحد ما نتيجة التسطيب توصل.
+     * القيمة = وقت البداية (لو عدّى 20 دقيقة من غير نتيجة نعتبرها خلصت).
+     */
+    private val busy = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val cancelRequested: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private const val STALE_MS = 20 * 60 * 1000L
 
-    fun isBusy(pkg: String) = busy.contains(pkg)
+    class Cancelled : Exception("cancelled")
 
-    /** بينزّل ويسطّب. بيرجع false لو التطبيق ده بيتنزّل أصلاً. */
+    fun isBusy(pkg: String): Boolean {
+        val t = busy[pkg] ?: return false
+        if (System.currentTimeMillis() - t > STALE_MS) { finish(pkg); return false }
+        return true
+    }
+
+    /** بيتنده لما نتيجة التسطيب توصل (نجاح أو فشل أو إلغاء) */
+    fun finish(pkg: String) {
+        busy.remove(pkg)
+        sessions.remove(pkg)
+        cancelRequested.remove(pkg)
+    }
+
+    /** إلغاء: لو بينزّل يوقف، ولو مستني الموافقة يلغي الجلسة */
+    fun cancel(ctx: Context, pkg: String) {
+        if (!busy.containsKey(pkg)) return
+        val sid = sessions[pkg]
+        if (sid != null) {
+            try { ctx.packageManager.packageInstaller.abandonSession(sid) } catch (_: Exception) {}
+            finish(pkg)
+            MainActivity.send("status", mapOf("package" to pkg, "status" to "cancelled"))
+        } else {
+            cancelRequested.add(pkg)
+        }
+    }
+
+    /** بينزّل ويسطّب. بيرجع false لو التطبيق ده شغالين عليه أصلاً. */
     fun downloadAndInstall(ctx: Context, app: Store.App, auto: Boolean, progress: ((Int) -> Unit)?): Boolean {
-        if (!busy.add(app.pkg)) return false
+        if (isBusy(app.pkg)) return false
+        if (busy.putIfAbsent(app.pkg, System.currentTimeMillis()) != null) return false
+        cancelRequested.remove(app.pkg)
         try {
             val file = download(ctx, app, progress)
             MainActivity.send("status", mapOf("package" to app.pkg, "status" to "installing"))
             install(ctx, file, app, auto)
+            // busy بيتشال في InstallReceiver لما النتيجة توصل
             return true
-        } finally {
-            busy.remove(app.pkg)
+        } catch (e: Exception) {
+            finish(app.pkg)
+            throw e
         }
     }
 
@@ -74,6 +110,7 @@ object Installer {
                 tmp.outputStream().use { out ->
                     val buf = ByteArray(128 * 1024)
                     while (true) {
+                        if (cancelRequested.remove(app.pkg)) { tmp.delete(); throw Cancelled() }
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
@@ -110,6 +147,7 @@ object Installer {
             try { params.setRequestUpdateOwnership(true) } catch (_: Throwable) {}
         }
         val id = installer.createSession(params)
+        sessions[app.pkg] = id
         try {
             installer.openSession(id).use { session ->
                 file.inputStream().use { input ->
@@ -239,6 +277,7 @@ class InstallReceiver : BroadcastReceiver() {
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "confirm"))
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                Installer.finish(pkg)
                 Installer.confirmShown.remove(pkg)
                 intent.getStringExtra("file")?.let { java.io.File(it).delete() }
                 Store.addLog(ctx, name, version, auto)
@@ -249,6 +288,7 @@ class InstallReceiver : BroadcastReceiver() {
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "done"))
             }
             else -> {
+                Installer.finish(pkg)
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
                 val userCancelled = Installer.confirmShown.remove(pkg) && status == PackageInstaller.STATUS_FAILURE_ABORTED
                 val hardFail = status == PackageInstaller.STATUS_FAILURE_CONFLICT ||

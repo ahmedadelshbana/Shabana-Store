@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'l10n.dart';
+import 'store.dart';
 
 /// ألوان المتجر في الوضعين: فاتح وغامق
 class P {
@@ -60,7 +61,9 @@ class P {
 
 extension PX on BuildContext {
   P get p => P.of(this);
-  bool get reduceMotion => MediaQuery.maybeDisableAnimationsOf(this) ?? false;
+  /// الحركة الأقل: لو الجهاز طالبها أو المستخدم اختارها من الإعدادات
+  bool get reduceMotion => (MediaQuery.maybeDisableAnimationsOf(this) ?? false) || motionPref.value == 'reduced';
+  bool get tv => isTv.value;
 }
 
 String get fontFamily => isEn ? 'Inter' : 'PlexArabic';

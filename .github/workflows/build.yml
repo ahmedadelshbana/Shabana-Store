@@ -109,3 +109,8 @@ jobs:
           gh release create "store-${{ github.run_number }}" store.apk \
             -R "${{ github.repository }}" \
             --title "Shabana Store $VERSION" --notes-file notes.txt --latest
+
+          # نمسح الإصدارات القديمة ونسيب آخر 5 بس
+          gh release list -R ahmedadelshbana/Shabana-Store --limit 300 --json tagName -q ".[].tagName" \
+            | grep "^store-[0-9]*$" | sort -t- -k2 -n -r | tail -n +6 \
+            | xargs -r -n1 gh release delete -y --cleanup-tag -R ahmedadelshbana/Shabana-Store || true

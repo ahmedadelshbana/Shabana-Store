@@ -6,11 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'discover.dart';
+import 'downloads.dart';
+import 'library.dart';
 import 'l10n.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'theme.dart';
-import 'updates.dart';
 import 'widgets.dart';
 
 void main() {
@@ -26,7 +27,7 @@ class StoreApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([lang, themeName]),
+      listenable: Listenable.merge([lang, themeName, motionPref, isTv]),
       builder: (_, __) => MaterialApp(
         title: 'Shabana Store',
         debugShowCheckedModeBanner: false,
@@ -53,6 +54,11 @@ class StoreApp extends StatelessWidget {
         },
         builder: (context, child) {
           final dark = Theme.of(context).brightness == Brightness.dark;
+          // على التليفزيون: الخط أكبر 1.3 مرة علشان يتقري من بعيد
+          final mq = MediaQuery.of(context);
+          if (isTv.value) {
+            child = MediaQuery(data: mq.copyWith(textScaler: const TextScaler.linear(1.3)), child: child!);
+          }
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle(
               statusBarColor: Colors.transparent,
@@ -78,9 +84,25 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int tab = 0;
+  int get tab => shellTab.value;
 
-  static const _pages = [DiscoverPage(), UpdatesPage(), SettingsPage()];
+  static const _pages = [DiscoverPage(), LibraryPage(), DownloadsPage(), SettingsPage()];
+
+  @override
+  void initState() {
+    super.initState();
+    shellTab.addListener(_onTab);
+  }
+
+  void _onTab() => setState(() {});
+
+  @override
+  void dispose() {
+    shellTab.removeListener(_onTab);
+    super.dispose();
+  }
+
+  void _go(int i) => shellTab.value = i;
 
   @override
   Widget build(BuildContext context) {
@@ -112,14 +134,16 @@ class _ShellState extends State<Shell> {
         listenable: StoreCtl.i,
         builder: (context, _) {
           final n = StoreCtl.i.updates.length;
+          final d = StoreCtl.i.activeDownloads.length;
           final items = [
             (Icons.explore_outlined, Icons.explore_rounded, t('discover'), 0),
-            (Icons.system_update_outlined, Icons.system_update_rounded, t('updates'), n),
+            (Icons.apps_outlined, Icons.apps_rounded, t('library'), n),
+            (Icons.download_outlined, Icons.download_rounded, t('downloadsTab'), d),
             (Icons.settings_outlined, Icons.settings_rounded, t('settings'), 0),
           ];
           if (wide) {
             return Row(children: [
-              _SideRail(items: items, index: tab, onTap: (i) => setState(() => tab = i)),
+              _SideRail(items: items, index: tab, onTap: _go),
               VerticalDivider(width: 1, thickness: 0.6, color: p.line),
               Expanded(child: body),
             ]);
@@ -130,7 +154,7 @@ class _ShellState extends State<Shell> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: _BottomBar(items: items, index: tab, onTap: (i) => setState(() => tab = i)),
+              child: _BottomBar(items: items, index: tab, onTap: _go),
             ),
           ]);
         },

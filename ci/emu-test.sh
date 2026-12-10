@@ -1,48 +1,93 @@
 #!/bin/bash
-# اختبار التنزيل من الزرار + تحديث المتجر لنفسه
+# اختبار حقيقي: بيفشل لو التطبيق وقع، أو التحديث التلقائي ماحصلش، أو زرار GET ماوصلش لشاشة التسطيب
 set -x
 APK=app_build/build/app/outputs/flutter-apk/app-release.apk
 PKG=com.shabana.shabana_store
+REPO=ahmedadelshbana/Shabana-Store
+FAIL=0
+fail() { echo "::error::$1"; FAIL=$((FAIL+1)); }
 mkdir -p shots
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /')
 n=0
-shot() { n=$((n+1)); adb exec-out screencap -p > "shots/$(printf %02d $n)-$1.png"; }
-ver() { adb shell dumpsys package $1 | grep -m1 -o "versionCode=[0-9]*" || echo "not installed"; }
+shot() { sleep "${2:-3}"; n=$((n+1)); adb exec-out screencap -p > "shots/$(printf %02d $n)-$1.png"; }
+ver() { adb shell dumpsys package $1 | grep -m1 -o "versionCode=[0-9]*" | cut -d= -f2; }
+navY=$((H - 150))
+tab() { adb shell input tap $(( W * (2*$1+1) / 8 )) $navY; }
 tapText() {
   adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
   adb shell cat /sdcard/u.xml > u.xml
   python3 - "$1" <<'PY'
-import re,sys,subprocess
+import re,sys,subprocess,html
 t=sys.argv[1]; x=open('u.xml',encoding='utf-8',errors='ignore').read()
 for m in re.finditer(r'<node [^>]*>', x):
     n=m.group(0)
-    txt=re.search(r'text="([^"]*)"',n).group(1); cd=re.search(r'content-desc="([^"]*)"',n).group(1)
-    if t in (txt, cd) or cd.startswith(t+'\n') or cd.endswith('\n'+t):
+    lab=html.unescape(re.search(r'text="([^"]*)"',n).group(1)+'\n'+re.search(r'content-desc="([^"]*)"',n).group(1))
+    if any(l.strip()==t for l in lab.split('\n')):
         b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1))))
-        print('tap',t,b); subprocess.run(['adb','shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2)]); break
-else:
-    print('NOT FOUND',t); print(re.findall(r'content-desc="([^"]+)"',x)[:40])
+        print('tap',t,b); subprocess.run(['adb','shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2)]); sys.exit(0)
+print('NOT FOUND',t); sys.exit(1)
 PY
 }
 
 adb shell settings put global hide_error_dialogs 1
 sleep 20
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
-adb install -r -g "$APK"
+adb install -r -g "$APK" || fail "store install failed"
 adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
-echo "=====STORE BEFORE $(ver $PKG)"
 
+# نسخة قديمة من Radio "متسطبة من المتجر": تاني أحدث إصدار موجود
+OLD=$(curl -s "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c "
+import json,sys
+tags=sorted([int(r['tag_name'].split('-')[1]) for r in json.load(sys.stdin) if r['tag_name'].startswith('radio-')],reverse=True)
+print(tags[1] if len(tags)>1 else '')")
+echo "old radio build: $OLD"
+if [ -n "$OLD" ]; then
+  curl -sfL -o radio-old.apk "https://github.com/$REPO/releases/download/radio-$OLD/radio.apk" && adb install -r -i $PKG radio-old.apk
+fi
+RB=$(ver com.shabana.shabana_radio); echo "radio before: $RB"
+
+adb shell cmd uimode night no
 adb logcat -c
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
 adb shell am start -n $PKG/.MainActivity
-for s in 6 10 15 15 20 20 20; do sleep $s; shot open; echo "store $(ver $PKG) pid=$(adb shell pidof $PKG)"; done
-echo "=====STORE AFTER AUTO $(ver $PKG)"
+shot discover-light 12
+adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 500
+shot discover-scrolled 2
+tapText "Radio & Quran" && shot category 3 && adb shell input keyevent KEYCODE_BACK
+adb shell input swipe $((W/2)) $((H/4)) $((W/2)) $((H*3/4)) 300
+sleep 2
+adb shell cmd uimode night yes
+shot discover-dark 4
+tab 1; shot library-dark 3
+tab 3; shot settings-dark 3
+adb shell cmd uimode night no; sleep 3
+tab 1; sleep 2
+tapText "Shabana Playbox" && shot details-light 3 && adb shell input keyevent KEYCODE_BACK
+sleep 2
 
-# نفتح تاني ونضغط GET على تطبيق مش متسطب (طريق الزرار)
-adb shell am start -n $PKG/.MainActivity
-sleep 8; shot before-get
-tapText GET
-for s in 2 3 5 5 10 10 15 15 20; do sleep $s; shot get; echo "radio $(ver com.shabana.shabana_radio) playbox $(ver com.shabana.shabana_playbox)"; done
+# 1) التحديث التلقائي لازم يحدّث Radio لوحده
+if [ -n "$RB" ]; then
+  for i in $(seq 1 30); do v=$(ver com.shabana.shabana_radio); [ -n "$v" ] && [ "$v" -gt "$RB" ] && break; sleep 4; done
+  RA=$(ver com.shabana.shabana_radio); echo "radio after: $RA"
+  [ -n "$RA" ] && [ "$RA" -gt "$RB" ] || fail "auto-update did not update Radio ($RB -> $RA)"
+else
+  fail "could not install an old Radio for the auto-update test"
+fi
 
-echo "=====LOG====="
-adb logcat -d | grep -iE "shabana|PackageInstaller|InstallReceiver|WM-|flutter|AndroidRuntime" | grep -vE "Stylus|ziparchive|dex2oat|artd|AiAi|SafetyLabel|Telecom|CarrierSvc|ImsResolver|Blockstore|SdkSandbox" | tail -150
-exit 0
+# 2) زرار GET لازم يوصل لشاشة التسطيب
+tab 0; sleep 3
+tapText "GET" || tapText "Get" || fail "GET button not found"
+for i in $(seq 1 30); do adb logcat -d | grep -q "CONFIRM_INSTALL" && break; sleep 3; done
+adb logcat -d | grep -q "CONFIRM_INSTALL" || fail "GET did not reach the install confirmation"
+shot install-confirm 2
+adb shell input keyevent KEYCODE_BACK
+tab 2; shot downloads 3
+
+# 3) مفيش crash والتطبيق شغال
+CR=$(adb logcat -d -b crash | grep -c "$PKG")
+[ "$CR" = "0" ] || { adb logcat -d -b crash; fail "app crashed"; }
+adb shell pidof $PKG >/dev/null || fail "app is not running"
+adb logcat -d -s flutter:E | grep -v Impeller | tail -20
+
+echo "===== RESULT: $FAIL failure(s) ====="
+exit $FAIL

@@ -53,6 +53,24 @@ class SettingsPage extends StatelessWidget {
                   ]),
                 ),
 
+                // ---------- الحركة ----------
+                Reveal(index: 4, child: _Label(t('motion'))),
+                Reveal(
+                  index: 4,
+                  child: Group(indent: 16, children: [
+                    _RadioRow(
+                      label: t('motionSystem'),
+                      selected: (st['motion'] ?? 'system') != 'reduced',
+                      onTap: () => s.setSetting('motion', 'system'),
+                    ),
+                    _RadioRow(
+                      label: t('motionReduced'),
+                      selected: st['motion'] == 'reduced',
+                      onTap: () => s.setSetting('motion', 'reduced'),
+                    ),
+                  ]),
+                ),
+
                 // ---------- التحديث التلقائي ----------
                 Reveal(index: 4, child: _Label(t('autoUpdates'))),
                 Reveal(

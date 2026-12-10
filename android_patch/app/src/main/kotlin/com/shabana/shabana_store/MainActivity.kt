@@ -70,8 +70,20 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "getApps" -> bg(result) {
                     val arr = JSONArray()
-                    Store.load(this, call.argument<Boolean>("refresh") ?: true).forEach { arr.put(it.toJson()) }
-                    arr.toString()
+                    val apps = Store.load(this, call.argument<Boolean>("refresh") ?: true)
+                    apps.forEach {
+                        arr.put(it.toJson().put("busy", Installer.isBusy(it.pkg)))
+                    }
+                    org.json.JSONObject()
+                        .put("apps", arr)
+                        .put("categories", Store.categories(this))
+                        .put("error", Store.lastError ?: org.json.JSONObject.NULL)
+                        .put("checkedAt", Store.lastChecked(this))
+                        .toString()
+                }
+                "cancel" -> {
+                    Installer.cancel(this, call.argument<String>("package")!!)
+                    result.success(true)
                 }
                 "history" -> bg(result) {
                     Store.history(this, call.argument<String>("id")!!, call.argument<String>("name") ?: "")
@@ -79,8 +91,13 @@ class MainActivity : FlutterActivity() {
                 "install" -> bg(result) {
                     val id = call.argument<String>("id")
                     val app = Store.load(this, refresh = false).first { it.id == id }
-                    Installer.downloadAndInstall(this, app, auto = false) { pct ->
-                        send("progress", mapOf("package" to app.pkg, "progress" to pct))
+                    try {
+                        Installer.downloadAndInstall(this, app, auto = false) { pct ->
+                            send("progress", mapOf("package" to app.pkg, "progress" to pct))
+                        }
+                    } catch (e: Installer.Cancelled) {
+                        send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
+                        true
                     }
                 }
                 "open" -> {

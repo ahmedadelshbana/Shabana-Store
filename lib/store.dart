@@ -7,10 +7,21 @@ import 'package:flutter/services.dart';
 import 'l10n.dart';
 
 const selfPkg = 'com.shabana.shabana_store';
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// 'system' أو 'light' أو 'dark'
 final ValueNotifier<String> themeName = ValueNotifier('system');
-final messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// 'system' (حسب الجهاز) أو 'reduced'
+final ValueNotifier<String> motionPref = ValueNotifier('system');
+
+/// true لو المتجر شغال على تليفزيون
+final ValueNotifier<bool> isTv = ValueNotifier(false);
+
+Color hexColor(String? h, [Color fallback = const Color(0xFF5ED6C1)]) {
+  final v = int.tryParse('FF${(h ?? '').replaceAll('#', '')}', radix: 16);
+  return v == null ? fallback : Color(v);
+}
 
 class AppItem {
   final Map<String, dynamic> j;
@@ -19,12 +30,11 @@ class AppItem {
   String get pkg => j['package'];
   String get name => j['name'];
   String get description => (isEn ? j['descriptionEn'] : j['description']) ?? '';
+  String get tagline => (isEn ? j['taglineEn'] : j['tagline']) ?? description;
   String get icon => j['icon'] ?? '';
-  Color get color {
-    final h = (j['color'] ?? '#5ED6C1').toString().replaceAll('#', '');
-    return Color(int.tryParse('FF$h', radix: 16) ?? 0xFF5ED6C1);
-  }
-
+  Color get color => hexColor(j['color']);
+  String get category => j['category'] ?? 'other';
+  List<String> get platforms => List<String>.from(j['platforms'] ?? const ['phone', 'tv']);
   int get versionCode => (j['versionCode'] ?? 0) as int;
   String get versionName => j['versionName'] ?? '';
   String? get apkUrl => j['apkUrl'];
@@ -38,6 +48,22 @@ class AppItem {
   bool get managed => j['managed'] == true;
   bool get hasUpdate => j['hasUpdate'] == true;
   bool get isSelf => pkg == selfPkg;
+
+  bool matches(String q) {
+    if (q.isEmpty) return true;
+    final s = q.toLowerCase();
+    return [name, j['description'], j['descriptionEn'], j['tagline'], j['taglineEn']]
+        .any((v) => (v ?? '').toString().toLowerCase().contains(s));
+  }
+}
+
+class Category {
+  final Map<String, dynamic> j;
+  Category(this.j);
+  String get id => j['id'];
+  String get name => (isEn ? j['name'] : j['name_ar']) ?? j['name'] ?? id;
+  String get icon => j['icon'] ?? 'apps';
+  Color get color => hexColor(j['color']);
 }
 
 class Release {
@@ -51,11 +77,35 @@ class Release {
         date = DateTime.tryParse(m['date'] ?? '')?.toLocal();
 }
 
+/// حالة تنزيل في شاشة التنزيلات
+enum DState { queued, downloading, installing, waiting, done, failed, cancelled }
+
+class Download {
+  final String pkg;
+  final String name;
+  final String version;
+  DState state;
+  int? progress;
+  String? error;
+  bool manual;
+  DateTime at;
+  DateTime lastEvent;
+  Download(this.pkg, this.name, this.version, this.state, {this.manual = true})
+      : at = DateTime.now(),
+        lastEvent = DateTime.now();
+
+  bool get active =>
+      state == DState.queued || state == DState.downloading || state == DState.installing || state == DState.waiting;
+}
+
+/// شكل الزرار وهو شغال (بيتعرض كدايرة تقدّم)
 class Busy {
-  final int? progress; // null = شغال من غير نسبة
+  final int? progress;
   final String label;
   const Busy(this.label, [this.progress]);
 }
+
+enum Filter { all, installed, available, updates }
 
 /// كل حالة المتجر في مكان واحد
 class StoreCtl extends ChangeNotifier {
@@ -64,69 +114,150 @@ class StoreCtl extends ChangeNotifier {
   static const ch = MethodChannel('shabana_store');
 
   List<AppItem> apps = [];
+  List<Category> categories = [];
   bool loading = false;
   bool loaded = false;
-  String? error;
+  String? error; // مفيش بيانات خالص
+  String? staleError; // آخر محاولة فشلت بس فيه بيانات محفوظة
   bool canInstall = true;
   bool updatingAll = false;
-  Map<String, dynamic> settings = {'auto': true, 'wifiOnly': false, 'interval': 1, 'lang': 'en', 'theme': 'system'};
+  Map<String, dynamic> settings = {
+    'auto': true,
+    'wifiOnly': false,
+    'interval': 1,
+    'lang': 'en',
+    'theme': 'system',
+    'motion': 'system',
+  };
   Map<String, dynamic> info = {};
-  final busy = <String, Busy>{};
+
+  /// التنزيلات: النشطة والأخيرة
+  final downloads = <String, Download>{};
   final _waiters = <String, Completer<bool>>{};
+  Timer? _watchdog;
 
   List<AppItem> get updates => apps.where((a) => a.hasUpdate).toList();
+  List<Download> get activeDownloads => downloads.values.where((d) => d.active).toList();
   bool get silent => info['silent'] != false;
   DateTime? get lastChecked {
     final v = (info['lastChecked'] ?? 0) as int;
     return v == 0 ? null : DateTime.fromMillisecondsSinceEpoch(v);
   }
 
+  AppItem? byPkg(String pkg) {
+    for (final a in apps) {
+      if (a.pkg == pkg) return a;
+    }
+    return null;
+  }
+
+  Category? categoryOf(String id) {
+    for (final c in categories) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  List<AppItem> inCategory(String id) => apps.where((a) => a.category == id).toList();
+
+  List<AppItem> filtered(Filter f, String q) => apps.where((a) {
+        if (!a.matches(q)) return false;
+        return switch (f) {
+          Filter.all => true,
+          Filter.installed => a.installed,
+          Filter.available => !a.installed && a.apkUrl != null,
+          Filter.updates => a.hasUpdate,
+        };
+      }).toList();
+
+  /// حالة الزرار لتطبيق معيّن
+  Busy? busyOf(String pkg) {
+    final d = downloads[pkg];
+    if (d == null || !d.active) return null;
+    return switch (d.state) {
+      DState.downloading => Busy(t('downloading'), d.progress),
+      DState.installing => Busy(t('installing')),
+      DState.waiting => Busy(t('waiting')),
+      _ => Busy(t('queued')),
+    };
+  }
+
   Future<void> init() async {
     ch.setMethodCallHandler(_onNative);
     try {
-      settings = Map<String, dynamic>.from(await ch.invokeMethod('getSettings'));
+      settings = {...settings, ...Map<String, dynamic>.from(await ch.invokeMethod('getSettings'))};
       lang.value = settings['lang'] ?? 'en';
       themeName.value = settings['theme'] ?? 'system';
+      motionPref.value = settings['motion'] ?? 'system';
+      info = Map<String, dynamic>.from(await ch.invokeMethod('info'));
+      isTv.value = info['tv'] == true;
     } catch (_) {}
+    // لو تنزيل علق 3 دقايق من غير أي خبر نعتبره فشل (ماعدا وهو مستني موافقتك)
+    _watchdog = Timer.periodic(const Duration(seconds: 30), (_) {
+      var changed = false;
+      for (final d in downloads.values) {
+        if ((d.state == DState.downloading || d.state == DState.installing) &&
+            DateTime.now().difference(d.lastEvent) > const Duration(minutes: 3)) {
+          d.state = DState.failed;
+          d.error = t('noResponse');
+          _finish(d.pkg, false);
+          changed = true;
+        }
+      }
+      if (changed) notifyListeners();
+    });
     await load(refresh: true);
+  }
+
+  Download _entry(String pkg) {
+    final d = downloads[pkg];
+    if (d != null && d.active) return d;
+    final a = byPkg(pkg);
+    final n = Download(pkg, a?.name ?? pkg, a?.versionName ?? '', DState.downloading, manual: false);
+    downloads[pkg] = n;
+    return n;
   }
 
   Future<dynamic> _onNative(MethodCall call) async {
     final a = call.arguments is Map ? Map<String, dynamic>.from(call.arguments) : <String, dynamic>{};
     switch (call.method) {
       case 'progress':
-        busy[a['package']] = Busy(t('downloading'), a['progress']);
+        final d = _entry(a['package']);
+        d.state = DState.downloading;
+        d.progress = a['progress'];
+        d.lastEvent = DateTime.now();
         notifyListeners();
       case 'status':
         final pkg = a['package'] as String;
+        final d = _entry(pkg);
+        d.lastEvent = DateTime.now();
         switch (a['status']) {
           case 'installing':
-            busy[pkg] = Busy(t('installing'));
-            notifyListeners();
+            d.state = DState.installing;
           case 'confirm':
-            busy[pkg] = Busy(t('waiting'));
-            notifyListeners();
+            d.state = DState.waiting;
           case 'done':
-            busy.remove(pkg);
+            d.state = DState.done;
+            d.at = DateTime.now();
             _finish(pkg, true);
-            toast(t('installedOk'));
+            if (d.manual) toast('${d.name} — ${t('installedOk')}');
             await load(refresh: false);
           case 'fallback':
-            // الجهاز طلب شاشة التسطيب العادية
-            busy.remove(pkg);
+            // الجهاز فتح شاشة التسطيب العادية؛ النتيجة هتبان لما نرجع للمتجر
+            d.state = DState.waiting;
             _finish(pkg, false);
-            notifyListeners();
           case 'cancelled':
-            busy.remove(pkg);
+            d.state = DState.cancelled;
+            d.at = DateTime.now();
             _finish(pkg, false);
-            if (a['message'] != null) toast(a['message'], error: true);
-            notifyListeners();
           case 'failed':
-            busy.remove(pkg);
+            d.state = DState.failed;
+            d.error = a['message'] ?? t('failed');
+            d.at = DateTime.now();
             _finish(pkg, false);
-            toast(a['message'] ?? t('failed'), error: true);
-            notifyListeners();
+            if (d.manual) toast('${d.name}: ${d.error}', error: true);
         }
+        notifyListeners();
       case 'resume':
       case 'refreshed':
         await load(refresh: false);
@@ -147,17 +278,25 @@ class StoreCtl extends ChangeNotifier {
     try {
       canInstall = await ch.invokeMethod('canInstall') ?? true;
       final raw = await ch.invokeMethod<String>('getApps', {'refresh': refresh});
-      final list = (jsonDecode(raw!) as List).map((e) => AppItem(Map<String, dynamic>.from(e))).toList();
+      final m = jsonDecode(raw!) as Map<String, dynamic>;
+      final list = (m['apps'] as List).map((e) => AppItem(Map<String, dynamic>.from(e))).toList();
       list.sort((x, y) => (x.isSelf ? 1 : 0) - (y.isSelf ? 1 : 0));
       apps = list;
+      categories = (m['categories'] as List? ?? []).map((e) => Category(Map<String, dynamic>.from(e))).toList();
       error = null;
+      staleError = m['error'];
       info = Map<String, dynamic>.from(await ch.invokeMethod('info'));
-    } on PlatformException catch (e) {
-      if (apps.isEmpty) {
-        error = e.message ?? '';
-      } else if (refresh) {
-        toast(t('offline'), error: true);
+      // اللي اتسطب من شاشة النظام العادية: نعلّمه إنه خلص
+      for (final d in downloads.values) {
+        final app = byPkg(d.pkg);
+        if (d.state == DState.waiting && app != null && app.installed && !app.hasUpdate) {
+          d.state = DState.done;
+          d.at = DateTime.now();
+        }
       }
+    } on PlatformException catch (e) {
+      if (apps.isEmpty) error = e.message ?? '';
+      staleError = e.message ?? 'error';
     } finally {
       loading = false;
       loaded = true;
@@ -174,41 +313,78 @@ class StoreCtl extends ChangeNotifier {
     }
   }
 
-  /// بينزّل ويسطّب، وبيرجع لما التسطيب يخلص (أو يفشل)
+  /// بينزّل ويسطّب، وبيرجع لما النتيجة توصل
   Future<bool> install(AppItem a) async {
     if (!canInstall) {
       await ch.invokeMethod('openInstallSettings');
       return false;
     }
-    if (busy.containsKey(a.pkg)) return false;
-    busy[a.pkg] = Busy(t('downloading'), 0);
+    final existing = downloads[a.pkg];
+    if (existing != null && existing.active && existing.state != DState.queued) return false;
+    final d = Download(a.pkg, a.name, a.versionName, DState.downloading)..progress = 0;
+    downloads[a.pkg] = d;
     notifyListeners();
     final done = Completer<bool>();
     _waiters[a.pkg] = done;
     try {
       final started = await ch.invokeMethod('install', {'id': a.id});
-      if (started == false) {
-        _waiters.remove(a.pkg);
-        return false; // بيتنزّل في الخلفية أصلاً
-      }
+      if (started == false) d.manual = false; // شغالين عليه في الخلفية: نستنى أخباره من هناك
     } on PlatformException catch (e) {
-      busy.remove(a.pkg);
-      _waiters.remove(a.pkg);
+      d.state = DState.failed;
+      d.error = e.message ?? t('downloadFailed');
+      d.at = DateTime.now();
+      _finish(a.pkg, false);
       notifyListeners();
-      toast('${t('downloadFailed')}: ${e.message}', error: true);
+      toast('${a.name}: ${d.error}', error: true);
       return false;
     }
-    return done.future.timeout(const Duration(minutes: 10), onTimeout: () => false);
+    return done.future.timeout(const Duration(minutes: 15), onTimeout: () {
+      _waiters.remove(a.pkg);
+      if (d.active) {
+        d.state = DState.failed;
+        d.error = t('noResponse');
+        notifyListeners();
+      }
+      return false;
+    });
+  }
+
+  Future<void> retry(String pkg) async {
+    final a = byPkg(pkg);
+    if (a == null) return;
+    downloads.remove(pkg);
+    await install(a);
+  }
+
+  Future<void> cancel(String pkg) async {
+    final d = downloads[pkg];
+    if (d == null) return;
+    if (d.state == DState.queued) {
+      d.state = DState.cancelled;
+      notifyListeners();
+      return;
+    }
+    await ch.invokeMethod('cancel', {'package': pkg});
+  }
+
+  void clearHistory() {
+    downloads.removeWhere((_, d) => !d.active);
+    notifyListeners();
   }
 
   Future<void> updateAll() async {
     if (updatingAll) return;
     updatingAll = true;
+    final list = updates..sort((x, y) => (x.isSelf ? 1 : 0) - (y.isSelf ? 1 : 0));
+    for (final a in list) {
+      if (downloads[a.pkg]?.active != true) {
+        downloads[a.pkg] = Download(a.pkg, a.name, a.versionName, DState.queued);
+      }
+    }
     notifyListeners();
     try {
-      // المتجر نفسه آخر واحد
-      final list = updates..sort((x, y) => (x.isSelf ? 1 : 0) - (y.isSelf ? 1 : 0));
       for (final a in list) {
+        if (downloads[a.pkg]?.state == DState.cancelled) continue;
         await install(a);
       }
     } finally {
@@ -225,12 +401,12 @@ class StoreCtl extends ChangeNotifier {
     settings[key] = value;
     if (key == 'lang') lang.value = value as String;
     if (key == 'theme') themeName.value = value as String;
+    if (key == 'motion') motionPref.value = value as String;
     notifyListeners();
     await ch.invokeMethod('setSetting', {'key': key, 'value': value});
   }
 
   Future<void> checkNow() async {
-    toast(t('checking'));
     await ch.invokeMethod('checkNow');
     await load(refresh: true);
   }
@@ -256,4 +432,26 @@ class StoreCtl extends ChangeNotifier {
         ]),
       ));
   }
+
+  @override
+  void dispose() {
+    _watchdog?.cancel();
+    super.dispose();
+  }
 }
+
+/// التاب المفتوح في الشريط (0 اكتشف، 1 مكتبتي، 2 التنزيلات، 3 الإعدادات)
+final ValueNotifier<int> shellTab = ValueNotifier(0);
+
+/// طلب فتح البحث في مكتبتي (بيزيد كل مرة)
+final ValueNotifier<int> searchRequest = ValueNotifier(0);
+
+IconData catIcon(String name) => switch (name) {
+      'tv' => Icons.live_tv_rounded,
+      'radio' => Icons.radio_rounded,
+      'sports' => Icons.sports_soccer_rounded,
+      'tools' => Icons.construction_rounded,
+      'games' => Icons.sports_esports_rounded,
+      'faith' => Icons.mosque_rounded,
+      _ => Icons.apps_rounded,
+    };

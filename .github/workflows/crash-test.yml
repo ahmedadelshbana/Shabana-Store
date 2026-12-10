@@ -63,7 +63,7 @@ jobs:
           flutter pub get
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
           # بيعيد لو Maven/Gradle وقع من النت
-          for i in 1 2 3 4; do flutter build apk --release --build-number=1 && break; echo "build failed, retry $i"; sleep 90; done
+          for i in 1 2 3 4; do flutter build apk --release --build-number=99999 && break; echo "build failed, retry $i"; sleep 90; done
           test -f build/app/outputs/flutter-apk/app-release.apk
 
       - name: Enable KVM
@@ -88,7 +88,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la shots || exit 0
-          gh release view ci-shots -R "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create ci-shots -R "${{ github.repository }}" --prerelease --latest=false --target ci-debug --title "CI screenshots" --notes "Emulator screenshots"
-          gh release delete-asset ci-shots -y -R "${{ github.repository }}" $(gh release view ci-shots -R "${{ github.repository }}" --json assets -q ".assets[].name") 2>/dev/null || true
-          gh release upload ci-shots shots/*.png --clobber -R "${{ github.repository }}"
+          R="${{ github.repository }}"
+          gh release view ci-shots -R "$R" >/dev/null 2>&1 || \
+            gh release create ci-shots -R "$R" --prerelease --latest=false --target ci-debug --title "CI screenshots" --notes "Emulator screenshots"
+          for a in $(gh release view ci-shots -R "$R" --json assets -q ".assets[].name"); do gh release delete-asset ci-shots "$a" -y -R "$R" || true; done
+          gh release upload ci-shots shots/*.png --clobber -R "$R"

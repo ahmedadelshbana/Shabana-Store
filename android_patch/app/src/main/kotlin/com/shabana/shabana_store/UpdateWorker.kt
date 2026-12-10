@@ -48,9 +48,14 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
                     if (pct % 5 == 0) showProgress(title, pct)
                     MainActivity.send("progress", mapOf("package" to app.pkg, "progress" to pct))
                 }
-            } catch (_: Exception) {
-                failed = true
+            } catch (_: Installer.Cancelled) {
                 MainActivity.send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
+            } catch (e: Exception) {
+                failed = true
+                MainActivity.send(
+                    "status",
+                    mapOf("package" to app.pkg, "status" to "failed", "message" to (e.message ?: "error"), "auto" to true)
+                )
             }
         }
         cancelProgress()

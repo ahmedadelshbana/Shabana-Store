@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_row.dart';
+import 'category.dart';
 import 'discover.dart';
 import 'l10n.dart';
 import 'store.dart';
@@ -48,7 +49,7 @@ class _DetailsPageState extends State<DetailsPage> {
         builder: (context, _) {
           final app = StoreCtl.i.apps.firstWhere((a) => a.id == widget.app.id, orElse: () => widget.app);
           final act = AppAction.of(app);
-          final busy = StoreCtl.i.busy[app.pkg];
+          final busy = StoreCtl.i.busyOf(app.pkg);
           return Stack(
             children: [
               // خلفية بلون التطبيق بتختفي مع السكرول
@@ -88,7 +89,7 @@ class _DetailsPageState extends State<DetailsPage> {
                             const SizedBox(height: 4),
                             Text(app.name, style: T.title.copyWith(fontSize: 22)),
                             const SizedBox(height: 2),
-                            Text(app.description,
+                            Text(app.tagline,
                                 maxLines: 2, overflow: TextOverflow.ellipsis, style: T.sub.copyWith(color: p.text2)),
                             const SizedBox(height: 14),
                             Row(children: [
@@ -111,6 +112,22 @@ class _DetailsPageState extends State<DetailsPage> {
                       ),
                     ],
                   ),
+                  // الأجهزة المدعومة + التصنيف
+                  const SizedBox(height: 14),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    if (app.platforms.contains('phone'))
+                      _Chip(icon: Icons.smartphone_rounded, label: t('phone')),
+                    if (app.platforms.contains('tv'))
+                      _Chip(icon: Icons.tv_rounded, label: t('androidTv')),
+                    if (StoreCtl.i.categoryOf(app.category) case final cat?)
+                      _Chip(
+                        icon: catIcon(cat.icon),
+                        label: cat.name,
+                        color: cat.color,
+                        onTap: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => CategoryPage(category: cat))),
+                      ),
+                  ]),
                   if (app.hasUpdate && busy == null) ...[
                     const SizedBox(height: 12),
                     Align(
@@ -289,5 +306,33 @@ class _InfoStrip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+  final VoidCallback? onTap;
+  const _Chip({required this.icon, required this.label, this.color, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final c = color ?? p.text2;
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color == null ? p.tonal : c.withValues(alpha: p.dark ? 0.2 : 0.12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 15, color: c),
+        const SizedBox(width: 5),
+        Text(label, style: T.caption.copyWith(color: color == null ? p.text2 : c, fontWeight: FontWeight.w600)),
+        if (onTap != null) ...[const SizedBox(width: 2), Icon(Icons.chevron_right_rounded, size: 15, color: c)],
+      ]),
+    );
+    return onTap == null ? chip : Pressable(onTap: onTap, radius: 16, child: chip);
   }
 }

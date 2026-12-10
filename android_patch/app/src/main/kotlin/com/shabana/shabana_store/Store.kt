@@ -17,6 +17,9 @@ object Store {
     private const val CATALOG = "https://raw.githubusercontent.com/$REPO/main/apps.json"
     private const val RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=100"
 
+    /** آخر خطأ في الاتصال (null = آخر تحديث نجح) */
+    @Volatile var lastError: String? = null
+
     data class App(
         val id: String,
         val pkg: String,
@@ -31,6 +34,10 @@ object Store {
         val size: Long,
         val notes: String,
         val date: String,
+        val category: String,
+        val tagline: String,
+        val taglineEn: String,
+        val platforms: List<String>,
         val installedCode: Long,
         val installedName: String?,
         val managed: Boolean,
@@ -44,6 +51,8 @@ object Store {
             .put("versionCode", versionCode).put("versionName", versionName)
             .put("apkUrl", apkUrl ?: JSONObject.NULL).put("size", size)
             .put("notes", notes).put("date", date)
+            .put("category", category).put("tagline", tagline).put("taglineEn", taglineEn)
+            .put("platforms", JSONArray(platforms))
             .put("installedCode", installedCode)
             .put("installedName", installedName ?: JSONObject.NULL)
             .put("managed", managed).put("hasUpdate", hasUpdate)
@@ -62,6 +71,7 @@ object Store {
     fun settings(ctx: Context): Map<String, Any> = mapOf(
         "auto" to isAuto(ctx), "wifiOnly" to wifiOnly(ctx),
         "interval" to interval(ctx), "lang" to lang(ctx), "theme" to theme(ctx),
+        "motion" to (prefs(ctx).getString("motion", "system") ?: "system"),
     )
 
     fun setSetting(ctx: Context, key: String, value: Any?) {
@@ -113,14 +123,16 @@ object Store {
         if (refresh || catalog == null || releases == null) {
             try {
                 val c = http(CATALOG + "?t=" + System.currentTimeMillis())
-                val r = http(RELEASES)
+                val r = fetchReleases()
                 JSONObject(c).getJSONArray("apps") // يتأكد إنه سليم قبل ما يحفظه
                 JSONArray(r)
                 catalog = c
                 releases = r
                 p.edit().putString("catalog", c).putString("releases", r)
                     .putLong("checkedAt", System.currentTimeMillis()).apply()
+                lastError = null
             } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
                 if (catalog == null || releases == null) throw e
             }
         }
@@ -128,6 +140,22 @@ object Store {
     }
 
     fun lastChecked(ctx: Context) = prefs(ctx).getLong("checkedAt", 0)
+
+    /** كل الإصدارات (أكتر من صفحة) علشان مفيش تطبيق يختفي لو إصداراته قديمة */
+    private fun fetchReleases(): String {
+        val all = JSONArray()
+        for (page in 1..5) {
+            val arr = JSONArray(http("$RELEASES&page=$page"))
+            for (i in 0 until arr.length()) all.put(arr.get(i))
+            if (arr.length() < 100) break
+        }
+        return all.toString()
+    }
+
+    /** التصنيفات من apps.json */
+    fun categories(ctx: Context): JSONArray =
+        try { JSONObject(prefs(ctx).getString("catalog", "{}")!!).optJSONArray("categories") ?: JSONArray() }
+        catch (_: Exception) { JSONArray() }
 
     private fun parseTag(tag: String): Pair<String, Long>? {
         val dash = tag.lastIndexOf('-')
@@ -180,6 +208,11 @@ object Store {
                     apkUrl = apk?.first, size = apk?.second ?: 0,
                     notes = rel?.optString("body").orEmpty(),
                     date = rel?.optString("published_at").orEmpty(),
+                    category = a.optString("category", "other"),
+                    tagline = a.optString("tagline", a.optString("description")),
+                    taglineEn = a.optString("tagline_en", a.optString("description_en", a.optString("description"))),
+                    platforms = a.optJSONArray("platforms")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+                        ?: listOf("phone", "tv"),
                     installedCode = installed?.first ?: 0,
                     installedName = installed?.second,
                     managed = installed != null &&
