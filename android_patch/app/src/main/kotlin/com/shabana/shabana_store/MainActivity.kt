@@ -18,7 +18,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         @Volatile var visible = false
-        private var channel: MethodChannel? = null
+        @Volatile private var channel: MethodChannel? = null
         private val main = Handler(Looper.getMainLooper())
 
         fun send(method: String, args: Any?) {
@@ -26,12 +26,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private val io = Executors.newFixedThreadPool(2)
+    private val io = Executors.newCachedThreadPool()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UpdateWorker.schedule(this)
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
@@ -47,44 +47,42 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    private fun bg(result: MethodChannel.Result, block: () -> Any?) {
+        io.execute {
+            try {
+                val v = block()
+                main.post { result.success(v) }
+            } catch (e: Exception) {
+                main.post { result.error("err", e.message ?: e.javaClass.simpleName, null) }
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "shabana_store")
         channel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
-                "getApps" -> {
-                    val refresh = call.argument<Boolean>("refresh") ?: true
-                    io.execute {
-                        try {
-                            val arr = JSONArray()
-                            Store.load(this, refresh).forEach { arr.put(it.toJson()) }
-                            main.post { result.success(arr.toString()) }
-                        } catch (e: Exception) {
-                            main.post { result.error("net", e.message, null) }
-                        }
-                    }
+                "getApps" -> bg(result) {
+                    val arr = JSONArray()
+                    Store.load(this, call.argument<Boolean>("refresh") ?: true).forEach { arr.put(it.toJson()) }
+                    arr.toString()
                 }
-                "install" -> {
+                "history" -> bg(result) {
+                    Store.history(this, call.argument<String>("id")!!, call.argument<String>("name") ?: "")
+                }
+                "install" -> bg(result) {
                     val id = call.argument<String>("id")
-                    io.execute {
-                        try {
-                            val app = Store.load(this, refresh = false).first { it.id == id }
-                            val file = Installer.download(this, app) { pct ->
-                                send("progress", mapOf("package" to app.pkg, "progress" to pct))
-                            }
-                            send("status", mapOf("package" to app.pkg, "status" to "installing"))
-                            Installer.install(this, file, app)
-                            main.post { result.success(true) }
-                        } catch (e: Exception) {
-                            main.post { result.error("install", e.message, null) }
-                        }
+                    val app = Store.load(this, refresh = false).first { it.id == id }
+                    Installer.downloadAndInstall(this, app, auto = false) { pct ->
+                        send("progress", mapOf("package" to app.pkg, "progress" to pct))
                     }
                 }
                 "open" -> {
                     val pkg = call.argument<String>("package")!!
-                    val pm = packageManager
-                    val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        ?: packageManager.getLeanbackLaunchIntentForPackage(pkg)
                     if (launch != null) startActivity(launch)
                     result.success(launch != null)
                 }
@@ -107,25 +105,41 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
                 }
-                "getAuto" -> result.success(Store.isAuto(this))
-                "setAuto" -> {
-                    Store.setAuto(this, call.argument<Boolean>("value") ?: true)
+                "getSettings" -> result.success(Store.settings(this))
+                "setSetting" -> {
+                    val key = call.argument<String>("key")!!
+                    Store.setSetting(this, key, call.argument<Any>("value"))
+                    if (key == "wifiOnly" || key == "interval") UpdateWorker.schedule(this, replace = true)
+                    if (key == "lang") Installer.channels(this)
                     result.success(true)
                 }
-                "info" -> result.success(
-                    mapOf(
-                        "sdk" to Build.VERSION.SDK_INT,
-                        "silent" to (Build.VERSION.SDK_INT >= 31),
-                        "lastChecked" to Store.lastChecked(this),
+                "checkNow" -> {
+                    UpdateWorker.checkNow(this)
+                    result.success(true)
+                }
+                "log" -> result.success(Store.log(this))
+                "info" -> {
+                    val self = Store.installedVersion(this, packageName)
+                    result.success(
+                        mapOf(
+                            "sdk" to Build.VERSION.SDK_INT,
+                            "release" to Build.VERSION.RELEASE,
+                            "silent" to (Build.VERSION.SDK_INT >= 31),
+                            "lastChecked" to Store.lastChecked(this),
+                            "version" to (self?.second ?: ""),
+                            "build" to (self?.first ?: 0L),
+                            "device" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                            "tv" to packageManager.hasSystemFeature("android.software.leanback"),
+                        )
                     )
-                )
+                }
                 else -> result.notImplemented()
             }
         }
     }
 
-    override fun onDestroy() {
-        if (channel != null && isFinishing) channel = null
-        super.onDestroy()
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        channel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

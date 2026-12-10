@@ -13,31 +13,52 @@ import android.os.Build
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
 
 /**
  * التنزيل والتسطيب عن طريق PackageInstaller.
- * من Android 12: التحديث بيتسطب من غير ما حد يدوس (لو المتجر هو اللي مسطب التطبيق).
- * الأقدم من كده: بيطلع للمستخدم شاشة "تحديث" يوافق عليها.
+ * Android 12+: التحديث بيتسطب من غير ما حد يدوس (لو المتجر هو اللي مسطب التطبيق).
+ * الأقدم: بيطلع للمستخدم شاشة "تحديث" يوافق عليها.
  */
 object Installer {
-    private const val CHANNEL = "updates"
+    const val CHANNEL = "updates"
+    const val CHANNEL_PROGRESS = "progress"
 
-    fun download(ctx: Context, app: Store.App, progress: ((Int) -> Unit)? = null): File {
+    /** التطبيقات اللي بتتنزّل دلوقتي (علشان مايتنزلش نفس التطبيق مرتين). */
+    private val busy: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+    fun isBusy(pkg: String) = busy.contains(pkg)
+
+    /** بينزّل ويسطّب. بيرجع false لو التطبيق ده بيتنزّل أصلاً. */
+    fun downloadAndInstall(ctx: Context, app: Store.App, auto: Boolean, progress: ((Int) -> Unit)?): Boolean {
+        if (!busy.add(app.pkg)) return false
+        try {
+            val file = download(ctx, app, progress)
+            MainActivity.send("status", mapOf("package" to app.pkg, "status" to "installing"))
+            install(ctx, file, app, auto)
+            return true
+        } finally {
+            busy.remove(app.pkg)
+        }
+    }
+
+    private fun download(ctx: Context, app: Store.App, progress: ((Int) -> Unit)?): File {
         val dir = File(ctx.cacheDir, "apk").apply { mkdirs() }
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
         val file = File(dir, "${app.id}-${app.versionCode}.apk")
+        if (app.size > 0 && file.length() == app.size) return file // متنزّل قبل كده
         val tmp = File(dir, file.name + ".part")
         var url = URL(app.apkUrl)
         var c: HttpURLConnection
         var hops = 0
-        // GitHub بيحوّل التنزيل لسيرفر تاني (redirect)
-        while (true) {
+        while (true) { // GitHub بيحوّل التنزيل لسيرفر تاني
             c = url.openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
             c.connectTimeout = 20000
             c.readTimeout = 60000
             c.setRequestProperty("User-Agent", "ShabanaStore")
             val code = c.responseCode
-            if (code in 300..399 && hops++ < 5) {
+            if (code in 300..399 && hops++ < 6) {
                 url = URL(url, c.getHeaderField("Location"))
                 c.disconnect()
                 continue
@@ -51,7 +72,7 @@ object Installer {
             var last = -1
             c.inputStream.use { input ->
                 tmp.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(128 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
@@ -64,15 +85,19 @@ object Installer {
                     }
                 }
             }
+            if (app.size > 0 && done != app.size) {
+                tmp.delete()
+                throw Exception(Store.t(ctx, "التنزيل اتقطع، جرّب تاني", "Download interrupted, try again"))
+            }
         } finally {
             c.disconnect()
         }
         file.delete()
-        if (!tmp.renameTo(file)) throw Exception("مش قادر يحفظ الملف")
+        if (!tmp.renameTo(file)) throw Exception("rename failed")
         return file
     }
 
-    fun install(ctx: Context, file: File, app: Store.App) {
+    private fun install(ctx: Context, file: File, app: Store.App, auto: Boolean) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(app.pkg)
@@ -82,25 +107,31 @@ object Installer {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         if (Build.VERSION.SDK_INT >= 34) {
-            // المتجر يبقى "صاحب التحديثات" للتطبيق ده
             try { params.setRequestUpdateOwnership(true) } catch (_: Throwable) {}
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            file.inputStream().use { input ->
-                session.openWrite("base.apk", 0, file.length()).use { out ->
-                    input.copyTo(out, 64 * 1024)
-                    session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                file.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, file.length()).use { out ->
+                        input.copyTo(out, 128 * 1024)
+                        session.fsync(out)
+                    }
                 }
+                val intent = Intent(ctx, InstallReceiver::class.java)
+                    .putExtra("pkg", app.pkg)
+                    .putExtra("name", app.name)
+                    .putExtra("version", app.versionName)
+                    .putExtra("auto", auto)
+                    .putExtra("file", file.absolutePath)
+                var flags = PendingIntent.FLAG_UPDATE_CURRENT
+                if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
+                val pending = PendingIntent.getBroadcast(ctx, id, intent, flags)
+                session.commit(pending.intentSender)
             }
-            val intent = Intent(ctx, InstallReceiver::class.java)
-                .putExtra("pkg", app.pkg)
-                .putExtra("name", app.name)
-                .putExtra("file", file.absolutePath)
-            var flags = PendingIntent.FLAG_UPDATE_CURRENT
-            if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
-            val pending = PendingIntent.getBroadcast(ctx, id, intent, flags)
-            session.commit(pending.intentSender)
+        } catch (e: Exception) {
+            try { installer.abandonSession(id) } catch (_: Exception) {}
+            throw e
         }
     }
 
@@ -109,30 +140,47 @@ object Installer {
 
     // ---------- الإشعارات ----------
 
-    private fun channel(ctx: Context) {
+    fun channels(ctx: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            if (nm.getNotificationChannel(CHANNEL) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "تحديثات التطبيقات", NotificationManager.IMPORTANCE_DEFAULT)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL, Store.t(ctx, "تحديثات التطبيقات", "App updates"),
+                    NotificationManager.IMPORTANCE_DEFAULT
                 )
-            }
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_PROGRESS, Store.t(ctx, "التنزيل في الخلفية", "Background downloads"),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
         }
     }
 
     @Suppress("DEPRECATION")
+    fun builder(ctx: Context, channel: String): Notification.Builder {
+        channels(ctx)
+        return if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, channel) else Notification.Builder(ctx)
+    }
+
+    fun openApp(ctx: Context): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= 23) flags = flags or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(ctx, 0, i, flags)
+    }
+
     fun notify(ctx: Context, id: Int, title: String, text: String, tap: PendingIntent?) {
         try {
-            channel(ctx)
-            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)
-            b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+            val b = builder(ctx, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setAutoCancel(true)
-            if (tap != null) b.setContentIntent(tap)
+                .setContentIntent(tap ?: openApp(ctx))
             ctx.getSystemService(NotificationManager::class.java).notify(id, b.build())
         } catch (_: SecurityException) {
-            // صلاحية الإشعارات مقفولة
         }
     }
 }
@@ -144,7 +192,10 @@ class InstallReceiver : BroadcastReceiver() {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val pkg = intent.getStringExtra("pkg") ?: ""
         val name = intent.getStringExtra("name") ?: pkg
+        val version = intent.getStringExtra("version") ?: ""
+        val auto = intent.getBooleanExtra("auto", false)
         val nid = pkg.hashCode()
+        val t = { ar: String, en: String -> Store.t(ctx, ar, en) }
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = (intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return)
@@ -155,43 +206,52 @@ class InstallReceiver : BroadcastReceiver() {
                     var flags = PendingIntent.FLAG_UPDATE_CURRENT
                     if (Build.VERSION.SDK_INT >= 23) flags = flags or PendingIntent.FLAG_IMMUTABLE
                     val tap = PendingIntent.getActivity(ctx, nid, confirm, flags)
-                    Installer.notify(ctx, nid, "تحديث $name جاهز", "اضغط علشان تسطّبه", tap)
+                    Installer.notify(ctx, nid, t("تحديث $name جاهز", "$name update ready"),
+                        t("اضغط علشان تسطّبه", "Tap to install"), tap)
                 }
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "confirm"))
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 intent.getStringExtra("file")?.let { java.io.File(it).delete() }
+                Store.addLog(ctx, name, version, auto)
                 if (!MainActivity.visible) {
-                    Installer.notify(ctx, nid, "$name اتحدّث", "النسخة الجديدة جاهزة", null)
+                    Installer.notify(ctx, nid, t("$name اتحدّث ✓", "$name updated ✓"),
+                        t("النسخة $version جاهزة", "Version $version is ready"), null)
                 }
                 MainActivity.send("status", mapOf("package" to pkg, "status" to "done"))
             }
             else -> {
                 intent.getStringExtra("file")?.let { java.io.File(it).delete() }
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+                val text = failureText(ctx, status, msg)
                 if (status != PackageInstaller.STATUS_FAILURE_ABORTED && !MainActivity.visible) {
-                    Installer.notify(ctx, nid, "تحديث $name مانجحش", msg, null)
+                    Installer.notify(ctx, nid, t("تحديث $name مانجحش", "$name update failed"), text, null)
                 }
                 MainActivity.send(
                     "status",
                     mapOf(
                         "package" to pkg,
                         "status" to if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "cancelled" else "failed",
-                        "message" to failureText(status, msg),
+                        "message" to text,
                     )
                 )
             }
         }
     }
 
-    private fun failureText(status: Int, msg: String) = when (status) {
-        PackageInstaller.STATUS_FAILURE_CONFLICT ->
-            "التطبيق المتسطب متوقّع بمفتاح تاني. امسحه وسطّبه من المتجر مرة واحدة."
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "المساحة مش كفاية"
-        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "التطبيق مش متوافق مع الجهاز ده"
-        PackageInstaller.STATUS_FAILURE_ABORTED -> "اتلغى"
-        else -> if (msg.contains("signature", true) || msg.contains("UPDATE_INCOMPATIBLE"))
-            "التطبيق المتسطب متوقّع بمفتاح تاني. امسحه وسطّبه من المتجر مرة واحدة."
-        else "فشل التسطيب: $msg"
+    private fun failureText(ctx: Context, status: Int, msg: String): String {
+        val t = { ar: String, en: String -> Store.t(ctx, ar, en) }
+        val key = t(
+            "النسخة المتسطبة متوقّعة بمفتاح تاني. امسحها وسطّبها من المتجر مرة واحدة.",
+            "Installed copy has a different signature. Uninstall it once and install from the store."
+        )
+        return when (status) {
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> key
+            PackageInstaller.STATUS_FAILURE_STORAGE -> t("المساحة مش كفاية", "Not enough storage")
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> t("مش متوافق مع الجهاز ده", "Not compatible with this device")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> t("اتلغى", "Cancelled")
+            else -> if (msg.contains("signature", true) || msg.contains("UPDATE_INCOMPATIBLE")) key
+            else t("فشل التسطيب", "Install failed") + if (msg.isNotEmpty()) ": $msg" else ""
+        }
     }
 }

@@ -13,7 +13,7 @@
 
 ## إضافة تطبيق جديد
 1. ضيفه في `apps.json` وحط أيقونته في `icons/`.
-2. في الـ workflow بتاعه: build بـ `--build-number=${{ github.run_number }}`، والتوقيع بالمفتاح الثابت، وبعدها خطوة النشر (`gh release create <id>-<run_number> <id>.apk -R ahmedadelshbana/shabana-store`) بالـ secret `STORE_TOKEN`.
+2. في الـ workflow بتاعه: build بـ `--build-number=${{ github.run_number }}`، والتوقيع بالمفتاح الثابت، وبعدها خطوة النشر (`gh release create <id>-<run_number> <id>.apk -R ahmedadelshbana/Shabana-Store`) بالـ secret `STORE_TOKEN`.
 
 ## الـ Secrets
 - هنا: `KEYSTORE_B64` و`KEYSTORE_PASSWORD`.

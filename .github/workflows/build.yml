@@ -50,7 +50,7 @@ jobs:
         run: |
           flutter pub get
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
-          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64
 
       # توقيع ثابت (المفتاح في GitHub Secrets): كل نسخة جديدة تتسطب فوق القديمة
       - name: Sign APK with fixed key
@@ -89,7 +89,7 @@ jobs:
         run: |
           if [ ! -f signed.ok ]; then echo "Not signed with the fixed key, skipping"; exit 0; fi
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-          git log -1 --pretty=%B > notes.txt
+          git log -1 --pretty=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.txt || true
           gh release create "store-${{ github.run_number }}" store.apk \
             -R "${{ github.repository }}" \
             --title "Shabana Store $VERSION" --notes-file notes.txt

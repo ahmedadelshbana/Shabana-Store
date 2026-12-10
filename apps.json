@@ -5,21 +5,27 @@
       "package": "com.shabana.shabana_radio",
       "name": "Shabana Radio",
       "description": "راديو مصر والعراق، القرآن والقرّاء، مواقيت الصلاة والقبلة والأذكار",
-      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/radio.png"
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/radio.png",
+      "description_en": "Egyptian & Iraqi radio, Quran reciters, prayer times, qibla and azkar",
+      "color": "#5ED6C1"
     },
     {
       "id": "playbox",
       "package": "com.shabana.shabana_playbox",
       "name": "Shabana Playbox",
       "description": "مشغّل IPTV بحساب Xtream للتليفزيون والموبايل",
-      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/playbox.png"
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/playbox.png",
+      "description_en": "IPTV player with Xtream login for TV and phones",
+      "color": "#8C7CF0"
     },
     {
       "id": "store",
       "package": "com.shabana.shabana_store",
       "name": "Shabana Store",
       "description": "متجر تطبيقات شبانة، بيحدّث كل التطبيقات لوحده",
-      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/shabana-store/main/icons/store.png"
+      "icon": "https://raw.githubusercontent.com/ahmedadelshbana/Shabana-Store/main/icons/store.png",
+      "description_en": "Shabana's app store — keeps every app updated automatically",
+      "color": "#E8C77A"
     }
   ]
 }

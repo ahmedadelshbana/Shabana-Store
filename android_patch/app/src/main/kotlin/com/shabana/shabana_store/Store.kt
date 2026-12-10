@@ -9,26 +9,28 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * الكتالوج: apps.json (الأسماء والأيقونات) + GitHub Releases (آخر نسخة من كل تطبيق).
+ * الكتالوج: apps.json (الأسماء والأيقونات) + GitHub Releases (النسخ).
  * شكل الـ release: tag = "<id>-<versionCode>"، والملف = "<id>.apk"، والاسم = "<الاسم> <versionName>".
  */
 object Store {
-    const val REPO = "ahmedadelshbana/shabana-store"
+    const val REPO = "ahmedadelshbana/Shabana-Store"
     private const val CATALOG = "https://raw.githubusercontent.com/$REPO/main/apps.json"
     private const val RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=100"
-    private const val PREFS = "store"
 
     data class App(
         val id: String,
         val pkg: String,
         val name: String,
         val description: String,
+        val descriptionEn: String,
         val icon: String,
+        val color: String,
         val versionCode: Long,
         val versionName: String,
         val apkUrl: String?,
         val size: Long,
         val notes: String,
+        val date: String,
         val installedCode: Long,
         val installedName: String?,
         val managed: Boolean,
@@ -37,19 +39,55 @@ object Store {
 
         fun toJson(): JSONObject = JSONObject()
             .put("id", id).put("package", pkg).put("name", name)
-            .put("description", description).put("icon", icon)
+            .put("description", description).put("descriptionEn", descriptionEn)
+            .put("icon", icon).put("color", color)
             .put("versionCode", versionCode).put("versionName", versionName)
-            .put("apkUrl", apkUrl ?: JSONObject.NULL).put("size", size).put("notes", notes)
+            .put("apkUrl", apkUrl ?: JSONObject.NULL).put("size", size)
+            .put("notes", notes).put("date", date)
             .put("installedCode", installedCode)
             .put("installedName", installedName ?: JSONObject.NULL)
             .put("managed", managed).put("hasUpdate", hasUpdate)
     }
 
-    fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun prefs(ctx: Context) = ctx.getSharedPreferences("store", Context.MODE_PRIVATE)
 
+    // ---------- الإعدادات ----------
     fun isAuto(ctx: Context) = prefs(ctx).getBoolean("auto", true)
-    fun setAuto(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("auto", v).apply()
+    fun wifiOnly(ctx: Context) = prefs(ctx).getBoolean("wifiOnly", false)
+    fun interval(ctx: Context) = prefs(ctx).getInt("interval", 3)
+    fun lang(ctx: Context) = prefs(ctx).getString("lang", "ar") ?: "ar"
+    fun t(ctx: Context, ar: String, en: String) = if (lang(ctx) == "en") en else ar
 
+    fun settings(ctx: Context): Map<String, Any> = mapOf(
+        "auto" to isAuto(ctx), "wifiOnly" to wifiOnly(ctx),
+        "interval" to interval(ctx), "lang" to lang(ctx),
+    )
+
+    fun setSetting(ctx: Context, key: String, value: Any?) {
+        val e = prefs(ctx).edit()
+        when (value) {
+            is Boolean -> e.putBoolean(key, value)
+            is Number -> e.putInt(key, value.toInt())
+            is String -> e.putString(key, value)
+        }
+        e.apply()
+    }
+
+    // ---------- سجل التحديثات ----------
+    fun log(ctx: Context): String = prefs(ctx).getString("log", "[]") ?: "[]"
+
+    @Synchronized
+    fun addLog(ctx: Context, name: String, version: String, auto: Boolean) {
+        val old = JSONArray(log(ctx))
+        val arr = JSONArray().put(
+            JSONObject().put("name", name).put("version", version)
+                .put("time", System.currentTimeMillis()).put("auto", auto)
+        )
+        for (i in 0 until minOf(old.length(), 29)) arr.put(old.get(i))
+        prefs(ctx).edit().putString("log", arr.toString()).apply()
+    }
+
+    // ---------- الشبكة ----------
     private fun http(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
@@ -65,7 +103,7 @@ object Store {
         }
     }
 
-    /** بيجيب من النت، ولو فشل (مفيش نت أو GitHub عامل limit) بيرجع لآخر نسخة محفوظة. */
+    /** بيجيب من النت، ولو فشل بيرجع لآخر نسخة محفوظة. */
     @Synchronized
     fun load(ctx: Context, refresh: Boolean = true): List<App> {
         val p = prefs(ctx)
@@ -75,6 +113,8 @@ object Store {
             try {
                 val c = http(CATALOG + "?t=" + System.currentTimeMillis())
                 val r = http(RELEASES)
+                JSONObject(c).getJSONArray("apps") // يتأكد إنه سليم قبل ما يحفظه
+                JSONArray(r)
                 catalog = c
                 releases = r
                 p.edit().putString("catalog", c).putString("releases", r)
@@ -88,21 +128,34 @@ object Store {
 
     fun lastChecked(ctx: Context) = prefs(ctx).getLong("checkedAt", 0)
 
+    private fun parseTag(tag: String): Pair<String, Long>? {
+        val dash = tag.lastIndexOf('-')
+        if (dash <= 0) return null
+        val code = tag.substring(dash + 1).toLongOrNull() ?: return null
+        return tag.substring(0, dash) to code
+    }
+
+    private fun apkOf(rel: JSONObject): Pair<String, Long>? {
+        val assets = rel.optJSONArray("assets") ?: return null
+        for (j in 0 until assets.length()) {
+            val a = assets.getJSONObject(j)
+            if (a.optString("name").endsWith(".apk")) {
+                return a.optString("browser_download_url") to a.optLong("size")
+            }
+        }
+        return null
+    }
+
     private fun merge(ctx: Context, apps: JSONArray, releases: JSONArray): List<App> {
-        // آخر release لكل تطبيق
         val latest = HashMap<String, JSONObject>()
         val latestCode = HashMap<String, Long>()
         for (i in 0 until releases.length()) {
             val r = releases.getJSONObject(i)
-            if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
-            val tag = r.optString("tag_name")
-            val dash = tag.lastIndexOf('-')
-            if (dash <= 0) continue
-            val id = tag.substring(0, dash)
-            val code = tag.substring(dash + 1).toLongOrNull() ?: continue
-            if (code > (latestCode[id] ?: -1)) {
-                latestCode[id] = code
-                latest[id] = r
+            if (r.optBoolean("draft") || r.optBoolean("prerelease") || apkOf(r) == null) continue
+            val parsed = parseTag(r.optString("tag_name")) ?: continue
+            if (parsed.second > (latestCode[parsed.first] ?: -1)) {
+                latestCode[parsed.first] = parsed.second
+                latest[parsed.first] = r
             }
         }
         val out = ArrayList<App>()
@@ -111,38 +164,50 @@ object Store {
             val id = a.getString("id")
             val pkg = a.getString("package")
             val rel = latest[id]
-            var apk: String? = null
-            var size = 0L
-            if (rel != null) {
-                val assets = rel.optJSONArray("assets") ?: JSONArray()
-                for (j in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(j)
-                    if (asset.optString("name").endsWith(".apk")) {
-                        apk = asset.optString("browser_download_url")
-                        size = asset.optLong("size")
-                        break
-                    }
-                }
-            }
+            val apk = rel?.let { apkOf(it) }
             val name = a.optString("name", id)
-            val versionName = rel?.optString("name")?.removePrefix(name)?.trim().orEmpty()
             val installed = installedVersion(ctx, pkg)
             out.add(
                 App(
                     id = id, pkg = pkg, name = name,
                     description = a.optString("description"),
+                    descriptionEn = a.optString("description_en", a.optString("description")),
                     icon = a.optString("icon"),
+                    color = a.optString("color", "#5ED6C1"),
                     versionCode = latestCode[id] ?: 0,
-                    versionName = versionName,
-                    apkUrl = apk, size = size,
+                    versionName = rel?.optString("name")?.removePrefix(name)?.trim().orEmpty(),
+                    apkUrl = apk?.first, size = apk?.second ?: 0,
                     notes = rel?.optString("body").orEmpty(),
+                    date = rel?.optString("published_at").orEmpty(),
                     installedCode = installed?.first ?: 0,
                     installedName = installed?.second,
-                    managed = installed != null && installerOf(ctx, pkg) == ctx.packageName,
+                    managed = installed != null &&
+                        (pkg == ctx.packageName || installerOf(ctx, pkg) == ctx.packageName),
                 )
             )
         }
         return out
+    }
+
+    /** كل نسخ تطبيق معيّن (لقسم "الجديد") من الكاش. */
+    fun history(ctx: Context, id: String, name: String): String {
+        val arr = JSONArray(prefs(ctx).getString("releases", "[]"))
+        val list = ArrayList<JSONObject>()
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val parsed = parseTag(r.optString("tag_name")) ?: continue
+            if (parsed.first != id || r.optBoolean("draft")) continue
+            list.add(
+                JSONObject().put("code", parsed.second)
+                    .put("version", r.optString("name").removePrefix(name).trim())
+                    .put("notes", r.optString("body"))
+                    .put("date", r.optString("published_at"))
+            )
+        }
+        list.sortByDescending { it.getLong("code") }
+        val out = JSONArray()
+        list.take(15).forEach { out.put(it) }
+        return out.toString()
     }
 
     @Suppress("DEPRECATION")
