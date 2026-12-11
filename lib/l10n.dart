@@ -8,6 +8,14 @@ bool get isEn => lang.value != 'ar';
 const _s = <String, List<String>>{
   // [English, عربي]
   'discover': ['Discover', 'اكتشف'],
+  'background': ['Background updates', 'التحديث في الخلفية'],
+  'batteryOk': ['Battery saver won’t stop updates', 'توفير البطارية مش هيوقف التحديثات'],
+  'batteryRisk': ['Battery saver may stop auto-updates', 'توفير البطارية ممكن يوقف التحديث التلقائي'],
+  'batteryFix': ['Allow', 'اسمح'],
+  'autostart': ['Autostart & battery (Xiaomi, Huawei…)', 'التشغيل التلقائي والبطارية (شاومي، هواوي…)'],
+  'autostartSub': ['Turn on Autostart and set battery to “No restrictions”', 'شغّل "التشغيل التلقائي" وخلي البطارية "بدون قيود"'],
+  'open2': ['Open', 'افتح'],
+  'oops': ['Something went wrong on this screen', 'حصلت مشكلة في الشاشة دي'],
   'library': ['Library', 'مكتبتي'],
   'downloadsTab': ['Downloads', 'التنزيلات'],
   'categories': ['Categories', 'التصنيفات'],

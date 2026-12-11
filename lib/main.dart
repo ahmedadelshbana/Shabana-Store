@@ -16,6 +16,21 @@ import 'widgets.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // أي خطأ غير متوقع: نسجّله بدل ما التطبيق يقفل أو تظهر شاشة حمرا
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    StoreCtl.logError(details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    StoreCtl.logError(e, st);
+    return true;
+  };
+  ErrorWidget.builder = (details) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(t('oops'), textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF98A1AE))),
+        ),
+      );
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   StoreCtl.i.init();
   runApp(const StoreApp());

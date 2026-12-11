@@ -131,6 +131,13 @@ class StoreCtl extends ChangeNotifier {
   };
   Map<String, dynamic> info = {};
 
+  /// توفير البطارية: {exempt: bool, brand: 'xiaomi'...}
+  Map<String, dynamic> battery = {'exempt': true, 'brand': ''};
+  bool get batteryRisk => battery['exempt'] != true;
+  bool get aggressiveOem =>
+      const ['xiaomi', 'redmi', 'poco', 'huawei', 'honor', 'oppo', 'vivo', 'realme', 'oneplus']
+          .contains(battery['brand']);
+
   /// التنزيلات: النشطة والأخيرة
   final downloads = <String, Download>{};
   final _waiters = <String, Completer<bool>>{};
@@ -192,21 +199,55 @@ class StoreCtl extends ChangeNotifier {
       info = Map<String, dynamic>.from(await ch.invokeMethod('info'));
       isTv.value = info['tv'] == true;
     } catch (_) {}
-    // لو تنزيل علق 3 دقايق من غير أي خبر نعتبره فشل (ماعدا وهو مستني موافقتك)
+    // التنزيلات اللي كانت شغالة قبل ما المتجر يتقفل
+    await syncDownloads();
+    await _loadBattery();
+    // كل 30 ثانية: لو تنزيل ساكت بقاله دقيقتين نسأل أندرويد عن حالته الحقيقية بدل ما نخمّن
     _watchdog = Timer.periodic(const Duration(seconds: 30), (_) {
-      var changed = false;
-      for (final d in downloads.values) {
-        if ((d.state == DState.downloading || d.state == DState.installing) &&
-            DateTime.now().difference(d.lastEvent) > const Duration(minutes: 3)) {
-          d.state = DState.failed;
-          d.error = t('noResponse');
-          _finish(d.pkg, false);
-          changed = true;
-        }
-      }
-      if (changed) notifyListeners();
+      final quiet = downloads.values.any((d) =>
+          (d.state == DState.downloading || d.state == DState.installing || d.state == DState.queued) &&
+          DateTime.now().difference(d.lastEvent) > const Duration(minutes: 2));
+      if (quiet) syncDownloads();
     });
     await load(refresh: true);
+  }
+
+  Future<void> _loadBattery() async {
+    try {
+      battery = Map<String, dynamic>.from(await ch.invokeMethod('battery'));
+    } catch (_) {}
+  }
+
+  static DState _stateOf(String s) => switch (s) {
+        'queued' => DState.queued,
+        'downloading' => DState.downloading,
+        'installing' => DState.installing,
+        'confirm' || 'fallback' => DState.waiting,
+        'done' => DState.done,
+        'cancelled' => DState.cancelled,
+        _ => DState.failed,
+      };
+
+  /// نقرا حالة التنزيلات المحفوظة في أندرويد (بتفضل موجودة حتى لو المتجر اتقفل)
+  Future<void> syncDownloads() async {
+    try {
+      final raw = await ch.invokeMethod<String>('getDownloads');
+      final m = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
+      m.forEach((pkg, v) {
+        final j = Map<String, dynamic>.from(v);
+        final st = _stateOf(j['state'] ?? '');
+        final d = downloads[pkg] ??
+            Download(pkg, j['name'] ?? pkg, j['version'] ?? '', st, manual: j['auto'] != true);
+        d.state = st;
+        d.progress = j['progress'];
+        d.error = j['error'];
+        d.at = DateTime.fromMillisecondsSinceEpoch((j['at'] ?? 0) as int);
+        d.lastEvent = DateTime.now();
+        downloads[pkg] = d;
+        if (!d.active) _finish(pkg, st == DState.done);
+      });
+      notifyListeners();
+    } catch (_) {}
   }
 
   Download _entry(String pkg) {
@@ -232,6 +273,11 @@ class StoreCtl extends ChangeNotifier {
         final d = _entry(pkg);
         d.lastEvent = DateTime.now();
         switch (a['status']) {
+          case 'queued':
+            d.state = DState.queued;
+            d.error = a['message']; // مثلاً "مستني النت"
+          case 'downloading':
+            d.state = DState.downloading;
           case 'installing':
             d.state = DState.installing;
           case 'confirm':
@@ -259,6 +305,9 @@ class StoreCtl extends ChangeNotifier {
         }
         notifyListeners();
       case 'resume':
+        await syncDownloads();
+        await _loadBattery();
+        await load(refresh: false);
       case 'refreshed':
         await load(refresh: false);
     }
@@ -328,7 +377,11 @@ class StoreCtl extends ChangeNotifier {
     _waiters[a.pkg] = done;
     try {
       final started = await ch.invokeMethod('install', {'id': a.id});
-      if (started == false) d.manual = false; // شغالين عليه في الخلفية: نستنى أخباره من هناك
+      if (started == false) {
+        d.manual = false; // شغالين عليه في الخلفية: نستنى أخباره من هناك
+      } else {
+        d.state = DState.queued;
+      }
     } on PlatformException catch (e) {
       d.state = DState.failed;
       d.error = e.message ?? t('downloadFailed');
@@ -338,15 +391,8 @@ class StoreCtl extends ChangeNotifier {
       toast('${a.name}: ${d.error}', error: true);
       return false;
     }
-    return done.future.timeout(const Duration(minutes: 15), onTimeout: () {
-      _waiters.remove(a.pkg);
-      if (d.active) {
-        d.state = DState.failed;
-        d.error = t('noResponse');
-        notifyListeners();
-      }
-      return false;
-    });
+    // مفيش مهلة بتعلّم التنزيل إنه فشل: الحالة الحقيقية بتيجي من أندرويد (syncDownloads)
+    return done.future;
   }
 
   Future<void> retry(String pkg) async {
@@ -369,7 +415,22 @@ class StoreCtl extends ChangeNotifier {
 
   void clearHistory() {
     downloads.removeWhere((_, d) => !d.active);
+    ch.invokeMethod('clearDownloads');
     notifyListeners();
+  }
+
+  Future<void> requestBattery() async {
+    await ch.invokeMethod('requestBattery');
+  }
+
+  Future<void> openAppSettings() => ch.invokeMethod('appSettings');
+
+  /// تسجيل أي خطأ غير متوقع في الواجهة
+  static void logError(Object e, StackTrace? st) {
+    try {
+      final trace = (st ?? '').toString().split('\n').take(8).join('\n');
+      ch.invokeMethod('logError', {'error': '$e\n$trace'});
+    } catch (_) {}
   }
 
   Future<void> updateAll() async {

@@ -61,6 +61,8 @@ jobs:
         working-directory: app_build
         run: |
           flutter pub get
+          # فحص الكود: أي خطأ يوقف البناء قبل ما يتنشر
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib
           # رقم النسخة بيزيد لوحده مع كل build علشان المتجر يعرف إن فيه تحديث
           # بيعيد لو Maven/Gradle وقع من النت
           for i in 1 2 3 4; do flutter build apk --release --build-number=99999 && break; echo "build failed, retry $i"; sleep 90; done

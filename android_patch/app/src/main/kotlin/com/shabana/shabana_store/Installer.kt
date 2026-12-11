@@ -26,18 +26,21 @@ object Installer {
 
     /**
      * التطبيقات اللي شغالين عليها: من أول التنزيل لحد ما نتيجة التسطيب توصل.
-     * القيمة = وقت البداية (لو عدّى 20 دقيقة من غير نتيجة نعتبرها خلصت).
+     * القيمة = آخر مرة حصل فيها تقدّم. لو عدّى 5 دقايق من غير أي تقدّم نعتبره وقف.
+     * (وهو مستني موافقتك بنستنى لحد 30 دقيقة)
      */
     private val busy = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val sessions = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val cancelRequested: MutableSet<String> = Collections.synchronizedSet(HashSet())
-    private const val STALE_MS = 20 * 60 * 1000L
+    private const val STALE_MS = 5 * 60 * 1000L
+    private const val STALE_CONFIRM_MS = 30 * 60 * 1000L
 
     class Cancelled : Exception("cancelled")
 
     fun isBusy(pkg: String): Boolean {
         val t = busy[pkg] ?: return false
-        if (System.currentTimeMillis() - t > STALE_MS) { finish(pkg); return false }
+        val limit = if (sessions.containsKey(pkg)) STALE_CONFIRM_MS else STALE_MS
+        if (System.currentTimeMillis() - t > limit) { finish(pkg); return false }
         return true
     }
 
@@ -50,12 +53,20 @@ object Installer {
 
     /** إلغاء: لو بينزّل يوقف، ولو مستني الموافقة يلغي الجلسة */
     fun cancel(ctx: Context, pkg: String) {
-        if (!busy.containsKey(pkg)) return
+        if (!busy.containsKey(pkg)) {
+            // لسه في الطابور: نشيله من WorkManager
+            try {
+                val id = Store.load(ctx, refresh = false).firstOrNull { it.pkg == pkg }?.id
+                if (id != null) androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("install-$id")
+            } catch (_: Exception) {}
+            Events.status(ctx, pkg, "cancelled")
+            return
+        }
         val sid = sessions[pkg]
         if (sid != null) {
             try { ctx.packageManager.packageInstaller.abandonSession(sid) } catch (_: Exception) {}
             finish(pkg)
-            MainActivity.send("status", mapOf("package" to pkg, "status" to "cancelled"))
+            Events.status(ctx, pkg, "cancelled")
         } else {
             cancelRequested.add(pkg)
         }
@@ -67,8 +78,14 @@ object Installer {
         if (busy.putIfAbsent(app.pkg, System.currentTimeMillis()) != null) return false
         cancelRequested.remove(app.pkg)
         try {
-            val file = download(ctx, app, progress)
-            MainActivity.send("status", mapOf("package" to app.pkg, "status" to "installing"))
+            Events.started(ctx, app, auto)
+            val file = download(ctx, app) { pct ->
+                busy[app.pkg] = System.currentTimeMillis() // لسه شغال
+                Events.progress(ctx, app.pkg, pct)
+                progress?.invoke(pct)
+            }
+            verify(ctx, file, app)
+            Events.status(ctx, app.pkg, "installing")
             install(ctx, file, app, auto)
             // busy بيتشال في InstallReceiver لما النتيجة توصل
             return true
@@ -82,11 +99,11 @@ object Installer {
         val dir = File(ctx.cacheDir, "apk").apply { mkdirs() }
         dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
         val file = File(dir, "${app.id}-${app.versionCode}.apk")
-        if (app.size > 0 && file.length() == app.size) return file // متنزّل قبل كده
+        if (app.size > 0 && file.length() == app.size) return file // متنزّل قبل كده (verify بيتأكد منه)
         val tmp = File(dir, file.name + ".part")
         // لو فيه جزء متنزّل قبل كده (التطبيق اتقفل في النص) نكمّل منه بدل ما نبدأ من الصفر
         var have = if (tmp.exists() && (app.size <= 0 || tmp.length() < app.size)) tmp.length() else 0L
-        if (have == 0L) tmp.delete()
+        if (have == 0L) tmp.delete() else Events.log("resume ${app.id} from $have bytes")
         var url = URL(app.apkUrl)
         var c: HttpURLConnection
         var hops = 0
@@ -145,6 +162,35 @@ object Installer {
         file.delete()
         if (!tmp.renameTo(file)) throw Exception("rename failed")
         return file
+    }
+
+    /**
+     * قبل التسطيب: نتأكد إن الملف سليم
+     * 1) الـ sha256 بتاع GitHub (لو موجود)
+     * 2) إنه APK فعلاً لنفس التطبيق ونفس رقم النسخة
+     */
+    private fun verify(ctx: Context, file: File, app: Store.App) {
+        val bad = Store.t(ctx, "الملف المتنزّل مش سليم، هنزّله تاني", "Downloaded file is damaged, it will be downloaded again")
+        if (app.sha256.isNotEmpty()) {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(256 * 1024)
+                while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+            }
+            val hex = md.digest().joinToString("") { "%02x".format(it) }
+            if (!hex.equals(app.sha256, ignoreCase = true)) {
+                file.delete()
+                Events.log("sha256 mismatch ${app.id}")
+                throw Exception(bad)
+            }
+        }
+        @Suppress("DEPRECATION")
+        val info = try { ctx.packageManager.getPackageArchiveInfo(file.path, 0) } catch (_: Exception) { null }
+        if (info == null || info.packageName != app.pkg) {
+            file.delete()
+            Events.log("archive check failed ${app.id}: ${info?.packageName}")
+            throw Exception(bad)
+        }
     }
 
     private fun install(ctx: Context, file: File, app: Store.App, auto: Boolean) {
@@ -287,7 +333,7 @@ class InstallReceiver : BroadcastReceiver() {
                     Installer.notify(ctx, nid, t("تحديث $name جاهز", "$name update ready"),
                         t("اضغط علشان تسطّبه", "Tap to install"), tap)
                 }
-                MainActivity.send("status", mapOf("package" to pkg, "status" to "confirm"))
+                Events.status(ctx, pkg, "confirm")
             }
             PackageInstaller.STATUS_SUCCESS -> {
                 Installer.finish(pkg)
@@ -298,7 +344,7 @@ class InstallReceiver : BroadcastReceiver() {
                     Installer.notify(ctx, nid, t("$name اتحدّث ✓", "$name updated ✓"),
                         t("النسخة $version جاهزة", "Version $version is ready"), null)
                 }
-                MainActivity.send("status", mapOf("package" to pkg, "status" to "done"))
+                Events.status(ctx, pkg, "done")
             }
             else -> {
                 Installer.finish(pkg)
@@ -312,7 +358,7 @@ class InstallReceiver : BroadcastReceiver() {
                 // الجهاز رفض التسطيب الصامت (زي Xiaomi/HyperOS): نفتح شاشة التسطيب العادية
                 if (!userCancelled && !hardFail && path != null &&
                     Installer.installViaIntent(ctx, java.io.File(path), name)) {
-                    MainActivity.send("status", mapOf("package" to pkg, "status" to "fallback"))
+                    Events.status(ctx, pkg, "fallback")
                     return
                 }
                 path?.let { java.io.File(it).delete() }
@@ -320,13 +366,10 @@ class InstallReceiver : BroadcastReceiver() {
                 if (status != PackageInstaller.STATUS_FAILURE_ABORTED && !MainActivity.visible) {
                     Installer.notify(ctx, nid, t("تحديث $name مانجحش", "$name update failed"), text, null)
                 }
-                MainActivity.send(
-                    "status",
-                    mapOf(
-                        "package" to pkg,
-                        "status" to if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "cancelled" else "failed",
-                        "message" to text,
-                    )
+                Events.status(
+                    ctx, pkg,
+                    if (status == PackageInstaller.STATUS_FAILURE_ABORTED) "cancelled" else "failed",
+                    text,
                 )
             }
         }

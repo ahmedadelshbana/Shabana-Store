@@ -78,11 +78,22 @@ else
   fail "could not install an old Radio for the auto-update test"
 fi
 
-# 2) زرار GET لازم يوصل لشاشة التسطيب
+# 2) التنزيل لازم يكمّل حتى لو المتجر اتقفل في النص (زي ما شاومي بتعمل)
+adb emu network speed umts          # نت بطيء علشان نلحق نقفله في النص
 tab 1; sleep 3
 tapText "GET" || tapText "Get" || fail "GET button not found"
-for i in $(seq 1 30); do adb logcat -d | grep -q "CONFIRM_INSTALL" && break; sleep 3; done
-adb logcat -d | grep -q "CONFIRM_INSTALL" || fail "GET did not reach the install confirmation"
+sleep 10
+adb logcat -d -s ShabanaStore:I | grep -q "started playbox" || fail "download did not start"
+adb shell am force-stop $PKG       # قفل إجباري في نص التنزيل
+sleep 3
+adb emu network speed full
+adb shell am start -n $PKG/.MainActivity
+sleep 4; tab 2; shot downloads-after-kill 2
+for i in $(seq 1 40); do adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox confirm" && break; sleep 3; done
+adb logcat -d -s ShabanaStore:I | tail -15
+adb logcat -d -s ShabanaStore:I | grep -q "resume playbox from [1-9]" || fail "download did not resume from the saved part"
+adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox confirm" || fail "download did not finish after the app was closed"
+adb logcat -d | grep -q "CONFIRM_INSTALL" || fail "install confirmation did not open"
 shot install-confirm 2
 adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell am start -n $PKG/.MainActivity; sleep 3

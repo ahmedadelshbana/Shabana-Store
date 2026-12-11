@@ -81,8 +81,50 @@ class MainActivity : FlutterActivity() {
                         .put("checkedAt", Store.lastChecked(this))
                         .toString()
                 }
-                "cancel" -> {
+                "cancel" -> bg(result) {
                     Installer.cancel(this, call.argument<String>("package")!!)
+                    true
+                }
+                "getDownloads" -> bg(result) { Events.snapshot(this) }
+                "clearDownloads" -> {
+                    Events.clear(this)
+                    result.success(true)
+                }
+                "battery" -> {
+                    val pm = getSystemService(android.os.PowerManager::class.java)
+                    result.success(
+                        mapOf(
+                            "exempt" to (Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(packageName)),
+                            "brand" to Build.MANUFACTURER.lowercase(),
+                        )
+                    )
+                }
+                "requestBattery" -> {
+                    try {
+                        @Suppress("BatteryLife")
+                        startActivity(
+                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                        )
+                    } catch (_: Exception) {
+                        try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+                    }
+                    result.success(true)
+                }
+                "appSettings" -> {
+                    // Xiaomi/Huawei: من هنا "التشغيل التلقائي" و"توفير البطارية"
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
+                "logError" -> {
+                    val arr = try { JSONArray(Store.prefs(this).getString("errors", "[]")) } catch (_: Exception) { JSONArray() }
+                    val out = JSONArray().put(
+                        org.json.JSONObject().put("t", System.currentTimeMillis()).put("e", call.argument<String>("error") ?: "")
+                    )
+                    for (i in 0 until minOf(arr.length(), 19)) out.put(arr.get(i))
+                    Store.prefs(this).edit().putString("errors", out.toString()).apply()
+                    Events.log("dart error: ${call.argument<String>("error")?.take(300)}")
                     result.success(true)
                 }
                 "history" -> bg(result) {
@@ -91,8 +133,15 @@ class MainActivity : FlutterActivity() {
                 "install" -> {
                     // التنزيل في خدمة مقدمة (WorkManager) علشان مايتقطعش لو التطبيق اتقفل
                     val id = call.argument<String>("id")!!
-                    InstallWorker.start(this, id)
-                    result.success(true)
+                    bg(result) {
+                        val app = Store.load(this, refresh = false).first { it.id == id }
+                        if (Installer.isBusy(app.pkg)) false
+                        else {
+                            Events.queued(this, app)
+                            InstallWorker.start(this, id)
+                            true
+                        }
+                    }
                 }
                 "open" -> {
                     val pkg = call.argument<String>("package")!!

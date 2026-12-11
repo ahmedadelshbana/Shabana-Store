@@ -31,7 +31,22 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
             return if (manual) Result.success() else Result.retry()
         }
         MainActivity.send("refreshed", null)
-        if ((!Store.isAuto(ctx) && !manual) || !Installer.canInstall(ctx)) return Result.success()
+        if (!Store.isAuto(ctx) && !manual) return Result.success()
+        if (!Installer.canInstall(ctx)) {
+            // التحديثات واقفة بسبب الصلاحية: نبلّغ مرة في اليوم بدل ما نسكت
+            val pending = apps.count { it.hasUpdate }
+            val last = Store.prefs(ctx).getLong("permNotifiedAt", 0)
+            if (pending > 0 && System.currentTimeMillis() - last > 86_400_000L) {
+                Store.prefs(ctx).edit().putLong("permNotifiedAt", System.currentTimeMillis()).apply()
+                Installer.notify(
+                    ctx, 7303,
+                    Store.t(ctx, "التحديثات التلقائية واقفة", "Auto-updates are paused"),
+                    Store.t(ctx, "فيه $pending تحديث. اسمح للمتجر يسطّب التطبيقات.", "$pending update(s) waiting. Allow the store to install apps."),
+                    null
+                )
+            }
+            return Result.success()
+        }
 
         // المتجر نفسه آخر واحد، لأن تحديثه بيقفل البرنامج
         val updates = apps.filter { it.hasUpdate && !Installer.isBusy(it.pkg) }
@@ -46,16 +61,12 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
             try {
                 Installer.downloadAndInstall(ctx, app, auto = true) { pct ->
                     if (pct % 5 == 0) showProgress(title, pct)
-                    MainActivity.send("progress", mapOf("package" to app.pkg, "progress" to pct))
                 }
             } catch (_: Installer.Cancelled) {
-                MainActivity.send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
+                Events.status(ctx, app.pkg, "cancelled")
             } catch (e: Exception) {
                 failed = true
-                MainActivity.send(
-                    "status",
-                    mapOf("package" to app.pkg, "status" to "failed", "message" to (e.message ?: "error"), "auto" to true)
-                )
+                Events.status(ctx, app.pkg, "failed", e.message ?: "error")
             }
         }
         cancelProgress()
@@ -147,22 +158,27 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         }
         val title = Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
         show(title, 0)
+        var result = Result.success()
         try {
-            Installer.downloadAndInstall(ctx, app, auto = false) { pct ->
+            val started = Installer.downloadAndInstall(ctx, app, auto = false) { pct ->
                 if (pct % 5 == 0) show(title, pct)
-                MainActivity.send("progress", mapOf("package" to app.pkg, "progress" to pct))
             }
+            if (!started) Events.log("install ${app.id}: already running")
         } catch (_: Installer.Cancelled) {
-            MainActivity.send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
+            Events.status(ctx, app.pkg, "cancelled")
+        } catch (e: java.io.IOException) {
+            // النت وقع: نكمّل من مكاننا لما يرجع (لحد 5 محاولات)
+            if (runAttemptCount < 5) {
+                Events.status(ctx, app.pkg, "queued", Store.t(ctx, "مستني النت…", "Waiting for network…"))
+                result = Result.retry()
+            } else {
+                Events.status(ctx, app.pkg, "failed", e.message ?: Store.t(ctx, "فشل التنزيل", "Download failed"))
+            }
         } catch (e: Exception) {
-            MainActivity.send(
-                "status",
-                mapOf("package" to app.pkg, "status" to "failed",
-                    "message" to (e.message ?: Store.t(ctx, "فشل التنزيل", "Download failed")))
-            )
+            Events.status(ctx, app.pkg, "failed", e.message ?: Store.t(ctx, "فشل التنزيل", "Download failed"))
         }
         ctx.getSystemService(NotificationManager::class.java).cancel(PROGRESS_ID)
-        return Result.success()
+        return result
     }
 
     private fun info(title: String, pct: Int): ForegroundInfo {

@@ -38,6 +38,7 @@ object Store {
         val tagline: String,
         val taglineEn: String,
         val platforms: List<String>,
+        val sha256: String,
         val installedCode: Long,
         val installedName: String?,
         val managed: Boolean,
@@ -99,16 +100,38 @@ object Store {
     }
 
     // ---------- الشبكة ----------
+    @Volatile private var appCtx: Context? = null
+
+    /**
+     * طلب HTTP مع ETag: لو البيانات ماتغيرتش GitHub بيرد 304 ومابيحسبهاش من حد الـ 60 طلب/ساعة.
+     */
     private fun http(url: String): String {
+        val ctx = appCtx
+        val key = "etag:" + url.substringBefore("?t=")
+        val p = ctx?.let { prefs(it) }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 20000
         c.setRequestProperty("User-Agent", "ShabanaStore")
         c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.setRequestProperty("Cache-Control", "no-cache")
+        val cached = p?.getString("$key:body", null)
+        val etag = p?.getString(key, null)
+        if (cached != null && etag != null) c.setRequestProperty("If-None-Match", etag)
         try {
-            if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
-            return c.inputStream.bufferedReader().use { it.readText() }
+            val code = c.responseCode
+            if (code == 304 && cached != null) return cached
+            if (code == 403 || code == 429) {
+                val reset = c.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+                if (c.getHeaderField("X-RateLimit-Remaining") == "0" && reset != null) {
+                    val mins = ((reset * 1000 - System.currentTimeMillis()) / 60000).coerceAtLeast(1)
+                    throw Exception("GitHub limit — retry in $mins min")
+                }
+            }
+            if (code !in 200..299) throw Exception("HTTP $code")
+            val body = c.inputStream.bufferedReader().use { it.readText() }
+            val newTag = c.getHeaderField("ETag")
+            if (p != null && newTag != null) p.edit().putString(key, newTag).putString("$key:body", body).apply()
+            return body
         } finally {
             c.disconnect()
         }
@@ -117,6 +140,7 @@ object Store {
     /** بيجيب من النت، ولو فشل بيرجع لآخر نسخة محفوظة. */
     @Synchronized
     fun load(ctx: Context, refresh: Boolean = true): List<App> {
+        appCtx = ctx.applicationContext
         val p = prefs(ctx)
         var catalog = p.getString("catalog", null)
         var releases = p.getString("releases", null)
@@ -164,16 +188,17 @@ object Store {
         return tag.substring(0, dash) to code
     }
 
-    private fun apkOf(rel: JSONObject): Pair<String, Long>? {
+    private fun apkAsset(rel: JSONObject): JSONObject? {
         val assets = rel.optJSONArray("assets") ?: return null
         for (j in 0 until assets.length()) {
             val a = assets.getJSONObject(j)
-            if (a.optString("name").endsWith(".apk")) {
-                return a.optString("browser_download_url") to a.optLong("size")
-            }
+            if (a.optString("name").endsWith(".apk")) return a
         }
         return null
     }
+
+    private fun apkOf(rel: JSONObject): Pair<String, Long>? =
+        apkAsset(rel)?.let { it.optString("browser_download_url") to it.optLong("size") }
 
     private fun merge(ctx: Context, apps: JSONArray, releases: JSONArray): List<App> {
         val latest = HashMap<String, JSONObject>()
@@ -206,6 +231,9 @@ object Store {
                     versionCode = latestCode[id] ?: 0,
                     versionName = rel?.optString("name")?.removePrefix(name)?.trim().orEmpty(),
                     apkUrl = apk?.first, size = apk?.second ?: 0,
+                    // GitHub بيحط sha256 لكل ملف: "sha256:abc..."
+                    sha256 = rel?.let { apkAsset(it) }?.optString("digest").orEmpty()
+                        .removePrefix("sha256:").takeIf { it.length == 64 }.orEmpty(),
                     notes = rel?.optString("body").orEmpty(),
                     date = rel?.optString("published_at").orEmpty(),
                     category = a.optString("category", "other"),

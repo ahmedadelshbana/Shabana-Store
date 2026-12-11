@@ -136,7 +136,7 @@ class _ActiveTile extends StatelessWidget {
       case DState.waiting:
         label = t('waiting');
       default:
-        label = t('queued');
+        label = d.error ?? t('queued'); // مثلاً: مستني النت
     }
     final determinate = d.state == DState.downloading && (d.progress ?? 0) > 0;
     return Padding(

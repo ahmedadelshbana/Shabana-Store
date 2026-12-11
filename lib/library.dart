@@ -243,6 +243,19 @@ class _AutoCard extends StatelessWidget {
             child: IgnorePointer(child: ExcludeFocus(child: Switch(value: on, onChanged: (_) {}))),
           ),
         ]),
+        if (on && s.batteryRisk) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+            decoration: BoxDecoration(color: p.gold.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(Icons.battery_alert_rounded, size: 17, color: p.gold),
+              const SizedBox(width: 8),
+              Expanded(child: Text(t('batteryRisk'), style: T.caption.copyWith(color: p.text))),
+              CapsuleButton(label: t('batteryFix'), color: p.gold, width: 76, height: 30, onTap: s.requestBattery),
+            ]),
+          ),
+        ],
         const SizedBox(height: 10),
         Row(children: [
           Icon(s.silent ? Icons.bolt_rounded : Icons.touch_app_outlined, size: 15, color: p.text3),
