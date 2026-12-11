@@ -182,7 +182,7 @@ class StoreCtl extends ChangeNotifier {
     final d = downloads[pkg];
     if (d == null || !d.active) return null;
     return switch (d.state) {
-      DState.downloading => Busy(t('downloading'), d.progress),
+      DState.downloading => Busy(byPkg(pkg)?.installed == true ? t('updating') : t('downloading'), d.progress),
       DState.installing => Busy(t('installing')),
       DState.waiting => Busy(t('waiting')),
       _ => Busy(t('queued')),

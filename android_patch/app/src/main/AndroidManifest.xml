@@ -63,6 +63,18 @@
         </provider>
 
         <receiver
+            android:name=".CancelReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".CheckReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.shabana.store.CHECK" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
 

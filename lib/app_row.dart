@@ -73,6 +73,12 @@ class AppRow extends StatelessWidget {
                     style: T.sub.copyWith(color: p.text2),
                   ),
                   const SizedBox(height: 4),
+                  if (busy != null)
+                    Text(
+                      busy.progress != null && busy.progress! > 0 ? '${busy.label} · ${busy.progress}%' : busy.label,
+                      style: T.caption.copyWith(color: p.accent, fontWeight: FontWeight.w700),
+                    )
+                  else
                   Row(children: [
                     if (app.installed && app.managed && !app.isSelf) ...[
                       Icon(Icons.autorenew_rounded, size: 13, color: p.accent),
@@ -98,6 +104,7 @@ class AppRow extends StatelessWidget {
               color: act.isUpdate ? p.gold : null,
               busy: busy,
               onTap: act.onTap,
+              onCancel: () => StoreCtl.i.cancel(app.pkg),
             ),
           ],
         ),

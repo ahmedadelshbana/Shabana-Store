@@ -98,12 +98,24 @@ class _DetailsPageState extends State<DetailsPage> {
                                 primary: act.primary,
                                 color: act.isUpdate ? p.gold : null,
                                 busy: busy,
+                                onCancel: () => StoreCtl.i.cancel(app.pkg),
                                 autofocus: true,
                                 width: 96,
                                 height: 34,
                                 onTap: act.onTap,
                               ),
-                              const Spacer(),
+                              if (busy != null) ...[
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    busy.progress != null && busy.progress! > 0
+                                        ? '${busy.label} · ${busy.progress}%'
+                                        : busy.label,
+                                    style: T.sub.copyWith(color: p.accent, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ] else
+                                const Spacer(),
                               if (app.installed && !app.isSelf && busy == null)
                                 IconBtn(icon: Icons.delete_outline_rounded, onTap: () => StoreCtl.i.uninstall(app)),
                             ]),

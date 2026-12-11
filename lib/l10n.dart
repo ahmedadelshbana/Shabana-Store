@@ -8,6 +8,8 @@ bool get isEn => lang.value != 'ar';
 const _s = <String, List<String>>{
   // [English, عربي]
   'discover': ['Discover', 'اكتشف'],
+  'updating': ['Updating', 'بيحدّث'],
+  'stop': ['Stop', 'إيقاف'],
   'downloadsCol': ['DOWNLOADS', 'التحميلات'],
   'downloadsN': ['{n} downloads', '{n} تحميل'],
   'background': ['Background updates', 'التحديث في الخلفية'],

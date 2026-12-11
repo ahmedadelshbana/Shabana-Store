@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'l10n.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -91,11 +92,14 @@ class CapsuleButton extends StatelessWidget {
   final double height;
   final bool autofocus;
   final IconData? icon;
+  /// لو موجود: الضغط على الدايرة وهي شغالة بيوقف التنزيل
+  final VoidCallback? onCancel;
 
   const CapsuleButton({
     super.key,
     required this.label,
     this.onTap,
+    this.onCancel,
     this.busy,
     this.primary = true,
     this.color,
@@ -127,7 +131,16 @@ class CapsuleButton extends StatelessWidget {
       width: isBusy ? ring : width,
       height: isBusy ? ring : height,
       child: isBusy
-          ? _Ring(progress: busy!.progress, color: c, track: p.tonal, size: ring)
+          ? Semantics(
+              button: onCancel != null,
+              label: onCancel != null ? t('stop') : busy!.label,
+              child: Pressable(
+                onTap: onCancel,
+                radius: ring / 2,
+                focusScale: 1.1,
+                child: _Ring(progress: busy!.progress, color: c, track: p.tonal, size: ring, stop: onCancel != null),
+              ),
+            )
           : Pressable(
               onTap: onTap,
               autofocus: autofocus,
@@ -166,14 +179,35 @@ class _Ring extends StatefulWidget {
   final int? progress;
   final Color color, track;
   final double size;
-  const _Ring({required this.progress, required this.color, required this.track, required this.size});
+  final bool stop;
+  const _Ring({required this.progress, required this.color, required this.track, required this.size, this.stop = false});
   @override
   State<_Ring> createState() => _RingState();
 }
 
 class _RingState extends State<_Ring> with SingleTickerProviderStateMixin {
-  late final AnimationController spin =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  late final AnimationController spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
+  bool get _indeterminate => widget.progress == null || widget.progress == 0;
+
+  // بتلف بس وهي مش عارفة النسبة (مستنية أو بتسطّب)، ولما النسبة تظهر بتقف
+  void _sync() {
+    final go = _indeterminate && !context.reduceMotion;
+    if (go && !spin.isAnimating) spin.repeat();
+    if (!go && spin.isAnimating) spin.stop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_Ring old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
 
   @override
   void dispose() {
@@ -197,10 +231,17 @@ class _RingState extends State<_Ring> with SingleTickerProviderStateMixin {
             track: widget.track,
           ),
           child: Center(
-            child: pct == null || pct == 0
-                ? const SizedBox()
-                : Text('$pct',
-                    style: TextStyle(fontSize: widget.size * 0.27, fontWeight: FontWeight.w700, color: widget.color)),
+            child: widget.stop
+                // مربع الإيقاف (زي App Store)
+                ? Container(
+                    width: widget.size * 0.28,
+                    height: widget.size * 0.28,
+                    decoration: BoxDecoration(color: widget.color, borderRadius: BorderRadius.circular(2.5)),
+                  )
+                : (pct == null || pct == 0
+                    ? const SizedBox()
+                    : Text('$pct',
+                        style: TextStyle(fontSize: widget.size * 0.27, fontWeight: FontWeight.w700, color: widget.color))),
           ),
         ),
       ),

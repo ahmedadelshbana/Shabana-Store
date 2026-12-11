@@ -104,6 +104,14 @@ adb logcat -c
 adb emu network speed umts          # نت بطيء علشان نلحق نقفله في النص
 tab 1; sleep 3
 tapText "GET" || tapText "Get" || fail "GET button not found"
+# إيقاف من الدايرة نفسها
+sleep 6
+tapText "Stop" || fail "stop button (ring) not found"
+for i in $(seq 1 10); do adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox cancelled" && break; sleep 1; done
+adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox cancelled" || fail "stop did not cancel the download"
+shot after-stop 1
+sleep 2
+tapText "GET" || tapText "Get" || fail "GET button not found after stop"
 sleep 10
 adb logcat -d -s ShabanaStore:I | grep -q "started playbox" || fail "download did not start"
 adb shell am force-stop $PKG       # قفل إجباري في نص التنزيل
@@ -120,6 +128,23 @@ shot install-confirm 2
 adb shell input keyevent KEYCODE_BACK; sleep 2
 adb shell am start -n $PKG/.MainActivity; sleep 3
 tab 2; shot downloads 3
+
+# 4) التحديث التلقائي والمتجر مقفول خالص
+adb uninstall com.shabana.shabana_radio
+if [ -n "$OLD" ] && adb install -r -i $PKG radio-old.apk; then
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+  adb shell am kill $PKG; sleep 2
+  adb shell pidof $PKG && echo "store still running" || echo "store is closed"
+  adb logcat -c
+  adb shell am broadcast -a com.shabana.store.CHECK -n $PKG/.CheckReceiver
+  for i in $(seq 1 45); do v=$(ver com.shabana.shabana_radio); [ -n "$v" ] && [ "$v" -gt "$OLD" ] && break; sleep 3; done
+  v=$(ver com.shabana.shabana_radio); echo "radio while store closed: $OLD -> $v"
+  [ -n "$v" ] && [ "$v" -gt "$OLD" ] || fail "auto-update did not run while the store was closed"
+  adb logcat -d -s ShabanaStore:I | tail -6
+  adb shell am start -n $PKG/.MainActivity; sleep 3
+else
+  fail "could not reinstall old Radio for the closed-store test"
+fi
 
 # 3) مفيش crash والتطبيق شغال
 CR=$(adb logcat -d -b crash | grep -c "$PKG")

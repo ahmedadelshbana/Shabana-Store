@@ -272,15 +272,24 @@ class SpotlightCard extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(app.name, style: T.headline.copyWith(color: Colors.white, fontSize: 13.5)),
                     Text(
-                      [app.versionName, app.sizeText].where((e) => e.isNotEmpty).join(' · '),
-                      textDirection: TextDirection.ltr,
-                      style: T.caption.copyWith(color: Colors.white60),
+                      busy != null
+                          ? (busy.progress != null && busy.progress! > 0 ? '${busy.label} · ${busy.progress}%' : busy.label)
+                          : [app.versionName, app.sizeText].where((e) => e.isNotEmpty).join(' · '),
+                      style: T.caption.copyWith(color: busy != null ? Colors.white : Colors.white60,
+                          fontWeight: busy != null ? FontWeight.w700 : FontWeight.w500),
                     ),
                   ]),
                 ),
                 Theme(
                   data: Theme.of(context).copyWith(brightness: Brightness.dark),
-                  child: CapsuleButton(label: act.label, onTap: act.onTap, busy: busy, color: Colors.white, width: 84),
+                  child: CapsuleButton(
+                    label: act.label,
+                    onTap: act.onTap,
+                    onCancel: () => StoreCtl.i.cancel(app.pkg),
+                    busy: busy,
+                    color: Colors.white,
+                    width: 84,
+                  ),
                 ),
               ]),
             ]),

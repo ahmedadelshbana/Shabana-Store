@@ -138,6 +138,7 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         } catch (e: Exception) {
             return Result.failure()
         }
+        stopPkg = app.pkg
         show(Store.t(ctx, "مستني دوره: ${app.name}", "Queued: ${app.name}"), 0)
 
         // المتجر نفسه بيستنى لحد ما كل التنزيلات التانية تخلص (تحديثه بيقفل البرنامج)
@@ -160,7 +161,8 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
                 Events.status(ctx, app.pkg, "done")
                 return Result.success()
             }
-            val title = Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
+            val title = if (app.installedCode > 0) Store.t(ctx, "بيحدّث ${app.name}", "Updating ${app.name}")
+                else Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
             show(title, 0)
             val started = Installer.downloadAndInstall(ctx, app, auto) { pct ->
                 if (pct % 5 == 0) show(title, pct)
@@ -200,8 +202,24 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         }
     } catch (_: Exception) { false }
 
+    private var stopPkg: String? = null
+
     private fun info(title: String, pct: Int): ForegroundInfo {
-        val n = Installer.builder(applicationContext, Installer.CHANNEL_PROGRESS)
+        val b = Installer.builder(applicationContext, Installer.CHANNEL_PROGRESS)
+        // زرار "إيقاف" في الإشعار
+        stopPkg?.let { pkg ->
+            var flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= 23) flags = flags or android.app.PendingIntent.FLAG_IMMUTABLE
+            val pi = android.app.PendingIntent.getBroadcast(
+                applicationContext, pkg.hashCode(),
+                android.content.Intent(applicationContext, CancelReceiver::class.java).putExtra("pkg", pkg), flags
+            )
+            @Suppress("DEPRECATION")
+            b.addAction(android.app.Notification.Action.Builder(
+                android.R.drawable.ic_menu_close_clear_cancel, Store.t(applicationContext, "إيقاف", "Stop"), pi
+            ).build())
+        }
+        val n = b
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(if (pct in 1..99) "$pct%" else "")
@@ -242,5 +260,29 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
                 it.state == androidx.work.WorkInfo.State.RUNNING || it.state == androidx.work.WorkInfo.State.ENQUEUED
             }
         } catch (_: Exception) { false }
+    }
+}
+
+
+/** زرار "إيقاف" في إشعار التنزيل */
+class CancelReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: android.content.Intent) {
+        val pkg = intent.getStringExtra("pkg") ?: return
+        val pending = goAsync()
+        Thread {
+            try { Installer.cancel(ctx, pkg) } finally { pending.finish() }
+        }.start()
+    }
+}
+
+/**
+ * أي تطبيق من تطبيقاتنا (أو أي حد) يقدر يطلب من المتجر يشيّك على التحديثات وهو مقفول:
+ * am broadcast -a com.shabana.store.CHECK -n com.shabana.shabana_store/.CheckReceiver
+ */
+class CheckReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: android.content.Intent) {
+        if (!Store.isAuto(ctx)) return
+        Events.log("check requested by broadcast")
+        UpdateWorker.checkNow(ctx, manual = false)
     }
 }
