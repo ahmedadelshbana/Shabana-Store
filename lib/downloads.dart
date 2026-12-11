@@ -44,17 +44,25 @@ class _DownloadsPageState extends State<DownloadsPage> {
         final s = StoreCtl.i;
         final all = s.downloads.values.toList()..sort((a, b) => b.at.compareTo(a.at));
         final active = all.where((d) => d.active).toList();
-        final failed = all.where((d) => d.state == DState.failed || d.state == DState.cancelled).toList();
+        // اللي فشل بيظهر مع الشغال علشان تعيده (اللي اتلغى بإيدك مش بيظهر)
+        final failed = all.where((d) => d.state == DState.failed).toList();
         final doneNow = all.where((d) => d.state == DState.done).toList();
-        final empty = active.isEmpty && failed.isEmpty && doneNow.isEmpty && log.isEmpty;
+        // آخر اتنين خلصوا بس
+        final recent = <(String, String, bool, DateTime, String?)>[
+          for (final d in doneNow) (d.name, d.version, !d.manual, d.at, d.pkg),
+          for (final e in log)
+            if (!doneNow.any((d) => d.name == e['name'] && d.version == e['version']))
+              ('${e['name']}', '${e['version'] ?? ''}', e['auto'] == true,
+                  DateTime.fromMillisecondsSinceEpoch((e['time'] ?? 0) as int), null),
+        ]..sort((a, b) => b.$4.compareTo(a.$4));
+        final last2 = recent.take(2).toList();
+        final empty = active.isEmpty && failed.isEmpty && last2.isEmpty;
         return CustomScrollView(
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
             LargeTitleHeader(
               title: t('downloadsTab'),
-              trailing: failed.isEmpty && doneNow.isEmpty
-                  ? null
-                  : CapsuleButton(label: t('clear'), primary: false, width: 76, onTap: s.clearHistory),
+              trailing: null,
             ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(sidePad(w), 6, sidePad(w), 120),
@@ -75,26 +83,17 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       Text(t('noDownloadsSub'), style: T.sub.copyWith(color: p.text2)),
                     ]),
                   ),
-                if (active.isNotEmpty) ...[
+                if (active.isNotEmpty || failed.isNotEmpty) ...[
                   SectionHeader(t('inProgress')),
-                  Group(indent: 76, children: [for (final d in active) _ActiveTile(d: d)]),
+                  Group(indent: 76, children: [
+                    for (final d in active) _ActiveTile(d: d),
+                    for (final d in failed) _FailedTile(d: d),
+                  ]),
                 ],
-                if (failed.isNotEmpty) ...[
-                  SectionHeader(t('failedSec')),
-                  Group(indent: 76, children: [for (final d in failed) _FailedTile(d: d)]),
-                ],
-                if (doneNow.isNotEmpty || log.isNotEmpty) ...[
+                if (last2.isNotEmpty) ...[
                   SectionHeader(t('completed')),
                   Group(indent: 76, children: [
-                    for (final d in doneNow)
-                      _DoneTile(name: d.name, version: d.version, auto: !d.manual, at: d.at, pkg: d.pkg),
-                    for (final e in log.take(12).where((e) => !doneNow.any((d) => d.name == e['name'] && d.version == e['version'])))
-                      _DoneTile(
-                        name: '${e['name']}',
-                        version: '${e['version'] ?? ''}',
-                        auto: e['auto'] == true,
-                        at: DateTime.fromMillisecondsSinceEpoch((e['time'] ?? 0) as int),
-                      ),
+                    for (final r in last2) _DoneTile(name: r.$1, version: r.$2, auto: r.$3, at: r.$4, pkg: r.$5),
                   ]),
                 ],
               ]),
@@ -125,12 +124,13 @@ class _ActiveTile extends StatelessWidget {
     switch (d.state) {
       case DState.downloading:
         final pct = d.progress ?? 0;
+        final verb = a?.installed == true ? t('updating') : t('downloading');
         label = total > 0
-            ? '${t('downloading')} · ${t('ofSize', {
+            ? '$verb · ${t('ofSize', {
                 'a': '${(total * pct / 100 / 1048576).toStringAsFixed(1)} MB',
                 'b': '${(total / 1048576).toStringAsFixed(1)} MB'
               })}'
-            : '${t('downloading')} · $pct%';
+            : '$verb · $pct%';
       case DState.installing:
         label = t('installing');
       case DState.waiting:
@@ -146,7 +146,7 @@ class _ActiveTile extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(d.name, style: T.headline),
+            Text(StoreCtl.i.byPkg(d.pkg)?.name ?? d.name, style: T.headline),
             const SizedBox(height: 2),
             Text(label, style: T.caption.copyWith(color: p.text2, fontWeight: FontWeight.w400)),
             const SizedBox(height: 7),
@@ -190,7 +190,7 @@ class _FailedTile extends StatelessWidget {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(d.name, style: T.headline),
+            Text(StoreCtl.i.byPkg(d.pkg)?.name ?? d.name, style: T.headline),
             const SizedBox(height: 2),
             Row(children: [
               Icon(cancelled ? Icons.block_rounded : Icons.error_outline_rounded,

@@ -28,6 +28,7 @@ for m in re.finditer(r'<node [^>]*>', x):
         b=list(map(int,re.findall(r'\d+',re.search(r'bounds="([^"]*)"',n).group(1))))
         cy=(b[1]+b[3])//2
         if cy > H-280 or cy < 160: continue
+        open('lasttap','w').write(f"{b[2]} {(b[1]+b[3])//2}")
         print('tap',t,b); subprocess.run(['adb','shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2)]); sys.exit(0)
 print('NOT FOUND',t); sys.exit(1)
 PY
@@ -102,11 +103,17 @@ adb uninstall com.shabana.shabana_playbox
 adb shell am start -n $PKG/.MainActivity; sleep 5
 adb logcat -c
 adb emu network speed umts          # نت بطيء علشان نلحق نقفله في النص
+adb root >/dev/null 2>&1; sleep 3
+for IF in wlan0 eth0 radio0; do
+  adb shell "tc qdisc add dev $IF handle ffff: ingress 2>/dev/null; tc filter add dev $IF parent ffff: protocol all u32 match u32 0 0 police rate 3mbit burst 64k drop flowid :1" 2>/dev/null
+done
 tab 1; sleep 3
 tapText "GET" || tapText "Get" || fail "GET button not found"
+read GX GY < <(python3 -c "import re;b=open('lasttap').read().split();print(b[0],b[1])" 2>/dev/null || echo "1001 1367")
 # إيقاف من الدايرة نفسها
 sleep 6
-tapText "Stop" || fail "stop button (ring) not found"
+# الدايرة مكان زرار GET (على طرف الصف)
+tapText "Stop" || adb shell input tap $(( GX - 50 )) $GY
 for i in $(seq 1 10); do adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox cancelled" && break; sleep 1; done
 adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox cancelled" || fail "stop did not cancel the download"
 shot after-stop 1
@@ -117,6 +124,7 @@ adb logcat -d -s ShabanaStore:I | grep -q "started playbox" || fail "download di
 adb shell am force-stop $PKG       # قفل إجباري في نص التنزيل
 sleep 3
 adb emu network speed full
+for IF in wlan0 eth0 radio0; do adb shell "tc qdisc del dev $IF ingress" 2>/dev/null; done
 adb shell am start -n $PKG/.MainActivity
 sleep 4; tab 2; shot downloads-after-kill 2
 for i in $(seq 1 40); do adb logcat -d -s ShabanaStore:I | grep -q "status com.shabana.shabana_playbox confirm" && break; sleep 3; done

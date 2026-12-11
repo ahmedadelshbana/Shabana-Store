@@ -209,6 +209,7 @@ class StoreCtl extends ChangeNotifier {
       if (quiet) syncDownloads();
     });
     await load(refresh: true);
+    await syncDownloads();
   }
 
   static DState _stateOf(String s) => switch (s) {
