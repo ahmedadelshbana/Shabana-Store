@@ -48,29 +48,10 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
             return Result.success()
         }
 
-        // المتجر نفسه آخر واحد، لأن تحديثه بيقفل البرنامج
-        val updates = apps.filter { it.hasUpdate && !Installer.isBusy(it.pkg) }
-            .sortedBy { if (it.pkg == ctx.packageName) 1 else 0 }
-        if (updates.isEmpty()) return Result.success()
-
-        var failed = false
-        for ((i, app) in updates.withIndex()) {
-            val title = Store.t(ctx, "بيحدّث ${app.name}", "Updating ${app.name}") +
-                if (updates.size > 1) " (${i + 1}/${updates.size})" else ""
-            showProgress(title, 0)
-            try {
-                Installer.downloadAndInstall(ctx, app, auto = true) { pct ->
-                    if (pct % 5 == 0) showProgress(title, pct)
-                }
-            } catch (_: Installer.Cancelled) {
-                Events.status(ctx, app.pkg, "cancelled")
-            } catch (e: Exception) {
-                failed = true
-                Events.status(ctx, app.pkg, "failed", e.message ?: "error")
-            }
-        }
-        cancelProgress()
-        return if (failed) Result.retry() else Result.success()
+        // كل تحديث بيروح لنفس الطابور اللي فيه التنزيلات اليدوية، فمفيش تطبيق يتنزّل مرتين
+        val updates = apps.filter { it.hasUpdate }.sortedBy { if (it.pkg == ctx.packageName) 1 else 0 }
+        for (app in updates) InstallWorker.start(ctx, app.id, auto = true)
+        return Result.success()
     }
 
     private fun info(title: String, pct: Int): ForegroundInfo {
@@ -151,19 +132,46 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
     override fun doWork(): Result {
         val ctx = applicationContext
         val id = inputData.getString("id") ?: return Result.failure()
-        val app = try {
+        val auto = inputData.getBoolean("auto", false)
+        var app = try {
             Store.load(ctx, refresh = false).first { it.id == id }
         } catch (e: Exception) {
             return Result.failure()
         }
-        val title = Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
-        show(title, 0)
+        show(Store.t(ctx, "مستني دوره: ${app.name}", "Queued: ${app.name}"), 0)
+
+        // المتجر نفسه بيستنى لحد ما كل التنزيلات التانية تخلص (تحديثه بيقفل البرنامج)
+        if (app.pkg == ctx.packageName) {
+            val end = System.currentTimeMillis() + 30 * 60 * 1000L
+            while (System.currentTimeMillis() < end && !isStopped && othersPending(ctx, id)) Thread.sleep(2000)
+        }
+
+        // الطابور: واحد بس في المرة
+        while (!Installer.queueLock.tryLock(1, java.util.concurrent.TimeUnit.SECONDS)) {
+            if (isStopped) return Result.success()
+        }
         var result = Result.success()
         try {
-            val started = Installer.downloadAndInstall(ctx, app, auto = false) { pct ->
+            if (isStopped) return Result.success()
+            // ممكن يكون اتسطب خلاص (مثلاً اتداس مرتين أو التحديث التلقائي سبقه)
+            app = try { Store.load(ctx, refresh = false).first { it.id == id } } catch (_: Exception) { app }
+            if (app.installedCode >= app.versionCode && app.versionCode > 0) {
+                Events.log("skip ${app.id}: already ${app.installedCode}")
+                Events.status(ctx, app.pkg, "done")
+                return Result.success()
+            }
+            val title = Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
+            show(title, 0)
+            val started = Installer.downloadAndInstall(ctx, app, auto) { pct ->
                 if (pct % 5 == 0) show(title, pct)
             }
-            if (!started) Events.log("install ${app.id}: already running")
+            if (started) {
+                show(Store.t(ctx, "بيسطّب ${app.name}", "Installing ${app.name}"), 100)
+                // نستنى النتيجة قبل ما نسيب الطابور (حتى لو مستني موافقتك)
+                Installer.awaitResult(app.pkg, 30 * 60 * 1000L) { isStopped }
+            } else {
+                Events.log("install ${app.id}: already running")
+            }
         } catch (_: Installer.Cancelled) {
             Events.status(ctx, app.pkg, "cancelled")
         } catch (e: java.io.IOException) {
@@ -176,16 +184,27 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
             }
         } catch (e: Exception) {
             Events.status(ctx, app.pkg, "failed", e.message ?: Store.t(ctx, "فشل التنزيل", "Download failed"))
+        } finally {
+            Installer.queueLock.unlock()
+            ctx.getSystemService(NotificationManager::class.java).cancel(PROGRESS_ID)
         }
-        ctx.getSystemService(NotificationManager::class.java).cancel(PROGRESS_ID)
         return result
     }
+
+    private fun othersPending(ctx: Context, selfId: String): Boolean = try {
+        val wm = WorkManager.getInstance(ctx)
+        Store.load(ctx, refresh = false).filter { it.id != selfId }.any { a ->
+            wm.getWorkInfosForUniqueWork("install-${a.id}").get().any {
+                it.state == androidx.work.WorkInfo.State.RUNNING || it.state == androidx.work.WorkInfo.State.ENQUEUED
+            }
+        }
+    } catch (_: Exception) { false }
 
     private fun info(title: String, pct: Int): ForegroundInfo {
         val n = Installer.builder(applicationContext, Installer.CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText(if (pct > 0) "$pct%" else "")
+            .setContentText(if (pct in 1..99) "$pct%" else "")
             .setProgress(100, pct, pct == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -208,13 +227,20 @@ class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
     companion object {
         private const val PROGRESS_ID = 7302
 
-        fun start(ctx: Context, id: String) {
+        /** نفس التطبيق مايدخلش الطابور مرتين (KEEP) */
+        fun start(ctx: Context, id: String, auto: Boolean = false) {
             val req = OneTimeWorkRequestBuilder<InstallWorker>()
-                .setInputData(androidx.work.workDataOf("id" to id))
+                .setInputData(androidx.work.workDataOf("id" to id, "auto" to auto))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("install-$id", ExistingWorkPolicy.REPLACE, req)
+            WorkManager.getInstance(ctx).enqueueUniqueWork("install-$id", ExistingWorkPolicy.KEEP, req)
         }
+
+        fun pending(ctx: Context, id: String): Boolean = try {
+            WorkManager.getInstance(ctx).getWorkInfosForUniqueWork("install-$id").get().any {
+                it.state == androidx.work.WorkInfo.State.RUNNING || it.state == androidx.work.WorkInfo.State.ENQUEUED
+            }
+        } catch (_: Exception) { false }
     }
 }

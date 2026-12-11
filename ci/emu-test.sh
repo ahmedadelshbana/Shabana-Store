@@ -54,6 +54,34 @@ adb shell cmd uimode night no
 adb logcat -c
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
 adb shell am start -n $PKG/.MainActivity
+
+# ===== اختبار الزحمة: تحديث تلقائي + ضغط مرتين على تحديث وتثبيت في نفس الوقت =====
+sleep 9
+tab 1; sleep 2
+tapText "UPDATE"; tapText "UPDATE"
+tapText "GET"; sleep 1; tapText "GET"
+# شاشة تثبيت Playbox: نوافق عليها
+for i in $(seq 1 60); do
+  adb logcat -d | grep -q "CONFIRM_INSTALL" && break; sleep 3
+done
+sleep 2
+tapText "Install" || tapText "INSTALL" || fail "system install dialog not found"
+for i in $(seq 1 40); do
+  pv=$(ver com.shabana.shabana_playbox); rv=$(ver com.shabana.shabana_radio)
+  [ -n "$pv" ] && [ -n "$rv" ] && [ "$rv" -gt "${RB:-0}" ] && break; sleep 3
+done
+adb logcat -d -s ShabanaStore:I | tail -25
+SR=$(adb logcat -d -s ShabanaStore:I | grep -c "started radio")
+SP=$(adb logcat -d -s ShabanaStore:I | grep -c "started playbox")
+echo "downloads started: radio=$SR playbox=$SP"
+[ "$SR" = "1" ] || fail "Radio was downloaded $SR times (expected 1)"
+[ "$SP" = "1" ] || fail "Playbox was downloaded $SP times (expected 1)"
+[ -n "$(ver com.shabana.shabana_playbox)" ] || fail "Playbox was not installed"
+RA=$(ver com.shabana.shabana_radio)
+[ -n "$RA" ] && [ "$RA" -gt "${RB:-0}" ] || fail "Radio was not updated ($RB -> $RA)"
+adb shell am start -n $PKG/.MainActivity; sleep 3
+tab 2; shot downloads-busy 2
+tab 0; sleep 2
 shot discover-light 12
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 500
 shot discover-scrolled 2
@@ -69,16 +97,10 @@ tab 1; sleep 2
 tapText "Shabana Playbox" && shot details-light 3 && adb shell input keyevent KEYCODE_BACK
 sleep 2
 
-# 1) التحديث التلقائي لازم يحدّث Radio لوحده
-if [ -n "$RB" ]; then
-  for i in $(seq 1 30); do v=$(ver com.shabana.shabana_radio); [ -n "$v" ] && [ "$v" -gt "$RB" ] && break; sleep 4; done
-  RA=$(ver com.shabana.shabana_radio); echo "radio after: $RA"
-  [ -n "$RA" ] && [ "$RA" -gt "$RB" ] || fail "auto-update did not update Radio ($RB -> $RA)"
-else
-  fail "could not install an old Radio for the auto-update test"
-fi
-
 # 2) التنزيل لازم يكمّل حتى لو المتجر اتقفل في النص (زي ما شاومي بتعمل)
+adb uninstall com.shabana.shabana_playbox
+adb shell am start -n $PKG/.MainActivity; sleep 5
+adb logcat -c
 adb emu network speed umts          # نت بطيء علشان نلحق نقفله في النص
 tab 1; sleep 3
 tapText "GET" || tapText "Get" || fail "GET button not found"

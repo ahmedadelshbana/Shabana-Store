@@ -45,7 +45,26 @@ object Installer {
     }
 
     /** بيتنده لما نتيجة التسطيب توصل (نجاح أو فشل أو إلغاء) */
+    /** طابور واحد لكل التنزيلات: تطبيق ورا التاني (عادل = بالترتيب) */
+    val queueLock = java.util.concurrent.locks.ReentrantLock(true)
+
+    /** نتيجة التسطيب (بتتفتح لما InstallReceiver يستلم النتيجة) */
+    private val results = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
+
+    /** بيستنى نتيجة التسطيب، علشان التطبيق اللي بعده مايبدأش وده لسه مستني موافقتك */
+    fun awaitResult(pkg: String, timeoutMs: Long, stopped: () -> Boolean): Boolean {
+        val latch = results[pkg] ?: return true
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (latch.await(1, java.util.concurrent.TimeUnit.SECONDS)) return true
+            if (stopped()) return false
+            if (!busy.containsKey(pkg)) return true
+        }
+        return false
+    }
+
     fun finish(pkg: String) {
+        results.remove(pkg)?.countDown()
         busy.remove(pkg)
         sessions.remove(pkg)
         cancelRequested.remove(pkg)
@@ -207,6 +226,7 @@ object Installer {
         }
         val id = installer.createSession(params)
         sessions[app.pkg] = id
+        results[app.pkg] = java.util.concurrent.CountDownLatch(1)
         try {
             installer.openSession(id).use { session ->
                 file.inputStream().use { input ->

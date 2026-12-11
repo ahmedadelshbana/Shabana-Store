@@ -101,11 +101,8 @@ object Events {
             if (state != "queued" && state != "downloading" && state != "installing") return@forEach
             val id = d.optString("id")
             val alive = Installer.isBusy(pkg) || try {
-                val unique = if (d.optBoolean("auto")) listOf("auto-update", "check-now") else listOf("install-$id")
-                unique.any { name ->
-                    wm.getWorkInfosForUniqueWork(name).get().any {
-                        it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED
-                    }
+                wm.getWorkInfosForUniqueWork("install-$id").get().any {
+                    it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED
                 }
             } catch (_: Exception) { false }
             if (alive) {

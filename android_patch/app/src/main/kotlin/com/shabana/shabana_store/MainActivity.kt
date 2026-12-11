@@ -135,7 +135,8 @@ class MainActivity : FlutterActivity() {
                     val id = call.argument<String>("id")!!
                     bg(result) {
                         val app = Store.load(this, refresh = false).first { it.id == id }
-                        if (Installer.isBusy(app.pkg)) false
+                        // لو موجود في الطابور أو بينزّل: مانضيفوش تاني
+                        if (Installer.isBusy(app.pkg) || InstallWorker.pending(this, id)) false
                         else {
                             Events.queued(this, app)
                             InstallWorker.start(this, id)

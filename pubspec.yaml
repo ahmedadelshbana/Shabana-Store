@@ -1,7 +1,7 @@
 name: shabana_store
 description: Shabana Store — installs and auto-updates Shabana apps on Android TV and phones.
 publish_to: 'none'
-version: 4.1.0+1
+version: 4.2.0+1
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
