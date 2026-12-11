@@ -90,33 +90,6 @@ class MainActivity : FlutterActivity() {
                     Events.clear(this)
                     result.success(true)
                 }
-                "battery" -> {
-                    val pm = getSystemService(android.os.PowerManager::class.java)
-                    result.success(
-                        mapOf(
-                            "exempt" to (Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(packageName)),
-                            "brand" to Build.MANUFACTURER.lowercase(),
-                        )
-                    )
-                }
-                "requestBattery" -> {
-                    try {
-                        @Suppress("BatteryLife")
-                        startActivity(
-                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-                        )
-                    } catch (_: Exception) {
-                        try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
-                    }
-                    result.success(true)
-                }
-                "appSettings" -> {
-                    // Xiaomi/Huawei: من هنا "التشغيل التلقائي" و"توفير البطارية"
-                    try {
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                    } catch (_: Exception) {}
-                    result.success(true)
-                }
                 "logError" -> {
                     val arr = try { JSONArray(Store.prefs(this).getString("errors", "[]")) } catch (_: Exception) { JSONArray() }
                     val out = JSONArray().put(

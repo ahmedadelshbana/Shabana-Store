@@ -116,3 +116,12 @@ jobs:
           gh release list -R ahmedadelshbana/Shabana-Store --limit 300 --json tagName -q ".[].tagName" \
             | grep "^store-[0-9]*$" | sort -t- -k2 -n -r | tail -n +6 \
             | xargs -r -n1 gh release delete -y --cleanup-tag -R ahmedadelshbana/Shabana-Store || true
+
+          # الفهرس: كل الإصدارات في ملف واحد (المتجر بيقراه من غير حد طلبات GitHub)
+          R=ahmedadelshbana/Shabana-Store
+          gh api --paginate "repos/$R/releases?per_page=100" \
+            --jq "[.[] | select(.draft|not) | select(.tag_name|test(\"^[a-z]+-[0-9]+\$\")) | {tag_name,name,body,published_at,prerelease,assets:[.assets[]|{name,browser_download_url,size,digest,download_count}]}]" \
+            | jq -s "add" > index.json
+          gh release view index -R $R >/dev/null 2>&1 || \
+            gh release create index -R $R --prerelease --latest=false --title "Store index" --notes "Auto-generated list of releases"
+          gh release upload index index.json --clobber -R $R

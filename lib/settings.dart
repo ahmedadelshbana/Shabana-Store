@@ -112,50 +112,6 @@ class SettingsPage extends StatelessWidget {
                   ]),
                 ),
 
-                // ---------- التحديث في الخلفية ----------
-                Reveal(index: 6, child: _Label(t('background'))),
-                Reveal(
-                  index: 6,
-                  child: Group(indent: 62, children: [
-                    Pressable(
-                      onTap: s.batteryRisk ? s.requestBattery : null,
-                      radius: 0,
-                      focusScale: 1,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                        child: Row(children: [
-                          _IconBubble(s.batteryRisk ? Icons.battery_alert_rounded : Icons.battery_full_rounded,
-                              s.batteryRisk ? p.gold : p.accent),
-                          const SizedBox(width: 14),
-                          Expanded(child: Text(s.batteryRisk ? t('batteryRisk') : t('batteryOk'), style: T.headline)),
-                          if (s.batteryRisk)
-                            CapsuleButton(label: t('batteryFix'), color: p.gold, width: 76, onTap: s.requestBattery),
-                        ]),
-                      ),
-                    ),
-                    if (s.aggressiveOem)
-                      Pressable(
-                        onTap: s.openAppSettings,
-                        radius: 0,
-                        focusScale: 1,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                          child: Row(children: [
-                            _IconBubble(Icons.rocket_launch_rounded, p.accent),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(t('autostart'), style: T.headline),
-                                Text(t('autostartSub'), style: T.caption.copyWith(color: p.text2, fontWeight: FontWeight.w400)),
-                              ]),
-                            ),
-                            CapsuleButton(label: t('open2'), primary: false, width: 76, onTap: s.openAppSettings),
-                          ]),
-                        ),
-                      ),
-                  ]),
-                ),
-
                 // ---------- عن المتجر ----------
                 Reveal(index: 6, child: _Label(t('aboutStore'))),
                 Reveal(

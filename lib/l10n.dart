@@ -8,6 +8,8 @@ bool get isEn => lang.value != 'ar';
 const _s = <String, List<String>>{
   // [English, عربي]
   'discover': ['Discover', 'اكتشف'],
+  'downloadsCol': ['DOWNLOADS', 'التحميلات'],
+  'downloadsN': ['{n} downloads', '{n} تحميل'],
   'background': ['Background updates', 'التحديث في الخلفية'],
   'batteryOk': ['Battery saver won’t stop updates', 'توفير البطارية مش هيوقف التحديثات'],
   'batteryRisk': ['Battery saver may stop auto-updates', 'توفير البطارية ممكن يوقف التحديث التلقائي'],

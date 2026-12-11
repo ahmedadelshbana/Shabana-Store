@@ -48,6 +48,13 @@ class AppItem {
   bool get managed => j['managed'] == true;
   bool get hasUpdate => j['hasUpdate'] == true;
   bool get isSelf => pkg == selfPkg;
+  int get downloadCount => (j['downloads'] ?? 0) as int;
+  String get downloadsText {
+    final n = downloadCount;
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}K';
+    return '$n';
+  }
 
   bool matches(String q) {
     if (q.isEmpty) return true;
@@ -131,13 +138,6 @@ class StoreCtl extends ChangeNotifier {
   };
   Map<String, dynamic> info = {};
 
-  /// توفير البطارية: {exempt: bool, brand: 'xiaomi'...}
-  Map<String, dynamic> battery = {'exempt': true, 'brand': ''};
-  bool get batteryRisk => battery['exempt'] != true;
-  bool get aggressiveOem =>
-      const ['xiaomi', 'redmi', 'poco', 'huawei', 'honor', 'oppo', 'vivo', 'realme', 'oneplus']
-          .contains(battery['brand']);
-
   /// التنزيلات: النشطة والأخيرة
   final downloads = <String, Download>{};
   final _waiters = <String, Completer<bool>>{};
@@ -201,7 +201,6 @@ class StoreCtl extends ChangeNotifier {
     } catch (_) {}
     // التنزيلات اللي كانت شغالة قبل ما المتجر يتقفل
     await syncDownloads();
-    await _loadBattery();
     // كل 30 ثانية: لو تنزيل ساكت بقاله دقيقتين نسأل أندرويد عن حالته الحقيقية بدل ما نخمّن
     _watchdog = Timer.periodic(const Duration(seconds: 30), (_) {
       final quiet = downloads.values.any((d) =>
@@ -210,12 +209,6 @@ class StoreCtl extends ChangeNotifier {
       if (quiet) syncDownloads();
     });
     await load(refresh: true);
-  }
-
-  Future<void> _loadBattery() async {
-    try {
-      battery = Map<String, dynamic>.from(await ch.invokeMethod('battery'));
-    } catch (_) {}
   }
 
   static DState _stateOf(String s) => switch (s) {
@@ -306,8 +299,7 @@ class StoreCtl extends ChangeNotifier {
         notifyListeners();
       case 'resume':
         await syncDownloads();
-        await _loadBattery();
-        await load(refresh: false);
+            await load(refresh: false);
       case 'refreshed':
         await load(refresh: false);
     }
@@ -418,12 +410,6 @@ class StoreCtl extends ChangeNotifier {
     ch.invokeMethod('clearDownloads');
     notifyListeners();
   }
-
-  Future<void> requestBattery() async {
-    await ch.invokeMethod('requestBattery');
-  }
-
-  Future<void> openAppSettings() => ch.invokeMethod('appSettings');
 
   /// تسجيل أي خطأ غير متوقع في الواجهة
   static void logError(Object e, StackTrace? st) {

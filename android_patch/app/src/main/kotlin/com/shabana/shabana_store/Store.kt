@@ -16,6 +16,8 @@ object Store {
     const val REPO = "ahmedadelshbana/Shabana-Store"
     private const val CATALOG = "https://raw.githubusercontent.com/$REPO/main/apps.json"
     private const val RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=100"
+    /** فهرس كل الإصدارات (بيتعمل تلقائي في GitHub Actions). التنزيل منه مالوش حد طلبات زي الـ API */
+    private const val INDEX = "https://github.com/$REPO/releases/download/index/index.json"
 
     /** آخر خطأ في الاتصال (null = آخر تحديث نجح) */
     @Volatile var lastError: String? = null
@@ -39,6 +41,7 @@ object Store {
         val taglineEn: String,
         val platforms: List<String>,
         val sha256: String,
+        val downloads: Long,
         val installedCode: Long,
         val installedName: String?,
         val managed: Boolean,
@@ -54,6 +57,7 @@ object Store {
             .put("notes", notes).put("date", date)
             .put("category", category).put("tagline", tagline).put("taglineEn", taglineEn)
             .put("platforms", JSONArray(platforms))
+            .put("downloads", downloads)
             .put("installedCode", installedCode)
             .put("installedName", installedName ?: JSONObject.NULL)
             .put("managed", managed).put("hasUpdate", hasUpdate)
@@ -110,10 +114,11 @@ object Store {
         val key = "etag:" + url.substringBefore("?t=")
         val p = ctx?.let { prefs(it) }
         val c = URL(url).openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = true
         c.connectTimeout = 15000
         c.readTimeout = 20000
         c.setRequestProperty("User-Agent", "ShabanaStore")
-        c.setRequestProperty("Accept", "application/vnd.github+json")
+        if (url.contains("api.github.com")) c.setRequestProperty("Accept", "application/vnd.github+json")
         val cached = p?.getString("$key:body", null)
         val etag = p?.getString(key, null)
         if (cached != null && etag != null) c.setRequestProperty("If-None-Match", etag)
@@ -167,6 +172,14 @@ object Store {
 
     /** كل الإصدارات (أكتر من صفحة) علشان مفيش تطبيق يختفي لو إصداراته قديمة */
     private fun fetchReleases(): String {
+        // الأول: الفهرس (من غير حد طلبات). لو مش موجود نرجع للـ API
+        try {
+            val idx = http(INDEX + "?t=" + System.currentTimeMillis())
+            val arr = JSONArray(idx)
+            if (arr.length() > 0) return idx
+        } catch (e: Exception) {
+            Events.log("index unavailable: ${e.message}")
+        }
         val all = JSONArray()
         for (page in 1..5) {
             val arr = JSONArray(http("$RELEASES&page=$page"))
@@ -212,6 +225,14 @@ object Store {
                 latest[parsed.first] = r
             }
         }
+        // عدد مرات التحميل لكل تطبيق (مجموع كل الإصدارات)
+        val counts = HashMap<String, Long>()
+        for (i in 0 until releases.length()) {
+            val r = releases.getJSONObject(i)
+            val parsed = parseTag(r.optString("tag_name")) ?: continue
+            val n = apkAsset(r)?.optLong("download_count") ?: 0
+            counts[parsed.first] = (counts[parsed.first] ?: 0) + n
+        }
         val out = ArrayList<App>()
         for (i in 0 until apps.length()) {
             val a = apps.getJSONObject(i)
@@ -232,6 +253,7 @@ object Store {
                     versionName = rel?.optString("name")?.removePrefix(name)?.trim().orEmpty(),
                     apkUrl = apk?.first, size = apk?.second ?: 0,
                     // GitHub بيحط sha256 لكل ملف: "sha256:abc..."
+                    downloads = counts[id] ?: 0,
                     sha256 = rel?.let { apkAsset(it) }?.optString("digest").orEmpty()
                         .removePrefix("sha256:").takeIf { it.length == 64 }.orEmpty(),
                     notes = rel?.optString("body").orEmpty(),

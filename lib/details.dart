@@ -276,6 +276,7 @@ class _InfoStrip extends StatelessWidget {
       (t('version'), app.versionName.isEmpty ? '—' : app.versionName, Icons.tag_rounded),
       (t('size'), app.sizeText.isEmpty ? '—' : app.sizeText, Icons.sd_storage_outlined),
       (t('updated'), app.date == null ? '—' : ago(app.date!), Icons.schedule_rounded),
+      (t('downloadsCol'), app.downloadsText, Icons.download_rounded),
       (t('autoCol'), app.managed || !app.installed ? t('autoYes') : t('autoNo'), Icons.autorenew_rounded),
     ];
     return Container(

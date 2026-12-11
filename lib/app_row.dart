@@ -47,6 +47,7 @@ class AppRow extends StatelessWidget {
       else if (app.installed) t('installedV', {'v': app.installedName ?? ''})
       else if (app.versionName.isNotEmpty) app.versionName,
       if (app.sizeText.isNotEmpty && !app.installed || app.hasUpdate) app.sizeText,
+      if (app.downloadCount > 0) '↓ ${app.downloadsText}',
     ].where((e) => e.isNotEmpty).join('  ·  ');
 
     return Pressable(

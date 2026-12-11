@@ -40,7 +40,7 @@ adb install -r -g "$APK" || fail "store install failed"
 adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
 
 # نسخة قديمة من Radio "متسطبة من المتجر": تاني أحدث إصدار موجود
-OLD=$(curl -s "https://api.github.com/repos/$REPO/releases?per_page=100" | python3 -c "
+OLD=$(curl -sL "https://github.com/$REPO/releases/download/index/index.json" | python3 -c "
 import json,sys
 tags=sorted([int(r['tag_name'].split('-')[1]) for r in json.load(sys.stdin) if r['tag_name'].startswith('radio-')],reverse=True)
 print(tags[1] if len(tags)>1 else '')")
