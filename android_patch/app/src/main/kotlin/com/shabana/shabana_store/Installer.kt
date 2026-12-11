@@ -98,6 +98,12 @@ object Installer {
             c.setRequestProperty("User-Agent", "ShabanaStore")
             if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
             val code = c.responseCode
+            if (code == 416 && have > 0) { // الجزء المحفوظ مش مناسب: نمسحه ونبدأ من الأول
+                c.disconnect()
+                tmp.delete()
+                have = 0
+                continue
+            }
             if (code in 300..399 && hops++ < 6) {
                 url = URL(url, c.getHeaderField("Location"))
                 c.disconnect()
