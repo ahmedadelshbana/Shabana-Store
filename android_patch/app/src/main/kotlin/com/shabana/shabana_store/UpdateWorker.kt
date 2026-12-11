@@ -130,3 +130,75 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
         }
     }
 }
+
+/**
+ * تنزيل يدوي من المتجر: بيشتغل كخدمة في المقدمة علشان التنزيل مايقفش لما
+ * التطبيق يتقفل أو الشاشة تتطفي. لو اتقطع بيكمّل من الجزء اللي نزل.
+ */
+class InstallWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+
+    override fun doWork(): Result {
+        val ctx = applicationContext
+        val id = inputData.getString("id") ?: return Result.failure()
+        val app = try {
+            Store.load(ctx, refresh = false).first { it.id == id }
+        } catch (e: Exception) {
+            return Result.failure()
+        }
+        val title = Store.t(ctx, "بينزّل ${app.name}", "Downloading ${app.name}")
+        show(title, 0)
+        try {
+            Installer.downloadAndInstall(ctx, app, auto = false) { pct ->
+                if (pct % 5 == 0) show(title, pct)
+                MainActivity.send("progress", mapOf("package" to app.pkg, "progress" to pct))
+            }
+        } catch (_: Installer.Cancelled) {
+            MainActivity.send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
+        } catch (e: Exception) {
+            MainActivity.send(
+                "status",
+                mapOf("package" to app.pkg, "status" to "failed",
+                    "message" to (e.message ?: Store.t(ctx, "فشل التنزيل", "Download failed")))
+            )
+        }
+        ctx.getSystemService(NotificationManager::class.java).cancel(PROGRESS_ID)
+        return Result.success()
+    }
+
+    private fun info(title: String, pct: Int): ForegroundInfo {
+        val n = Installer.builder(applicationContext, Installer.CHANNEL_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(if (pct > 0) "$pct%" else "")
+            .setProgress(100, pct, pct == 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(Installer.openApp(applicationContext))
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(PROGRESS_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(PROGRESS_ID, n)
+        }
+    }
+
+    override fun getForegroundInfo(): ForegroundInfo =
+        info(Store.t(applicationContext, "بينزّل", "Downloading"), 0)
+
+    private fun show(title: String, pct: Int) {
+        try { setForegroundAsync(info(title, pct)) } catch (_: Throwable) {}
+    }
+
+    companion object {
+        private const val PROGRESS_ID = 7302
+
+        fun start(ctx: Context, id: String) {
+            val req = OneTimeWorkRequestBuilder<InstallWorker>()
+                .setInputData(androidx.work.workDataOf("id" to id))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("install-$id", ExistingWorkPolicy.REPLACE, req)
+        }
+    }
+}

@@ -88,17 +88,11 @@ class MainActivity : FlutterActivity() {
                 "history" -> bg(result) {
                     Store.history(this, call.argument<String>("id")!!, call.argument<String>("name") ?: "")
                 }
-                "install" -> bg(result) {
-                    val id = call.argument<String>("id")
-                    val app = Store.load(this, refresh = false).first { it.id == id }
-                    try {
-                        Installer.downloadAndInstall(this, app, auto = false) { pct ->
-                            send("progress", mapOf("package" to app.pkg, "progress" to pct))
-                        }
-                    } catch (e: Installer.Cancelled) {
-                        send("status", mapOf("package" to app.pkg, "status" to "cancelled"))
-                        true
-                    }
+                "install" -> {
+                    // التنزيل في خدمة مقدمة (WorkManager) علشان مايتقطعش لو التطبيق اتقفل
+                    val id = call.argument<String>("id")!!
+                    InstallWorker.start(this, id)
+                    result.success(true)
                 }
                 "open" -> {
                     val pkg = call.argument<String>("package")!!

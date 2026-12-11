@@ -84,6 +84,9 @@ object Installer {
         val file = File(dir, "${app.id}-${app.versionCode}.apk")
         if (app.size > 0 && file.length() == app.size) return file // متنزّل قبل كده
         val tmp = File(dir, file.name + ".part")
+        // لو فيه جزء متنزّل قبل كده (التطبيق اتقفل في النص) نكمّل منه بدل ما نبدأ من الصفر
+        var have = if (tmp.exists() && (app.size <= 0 || tmp.length() < app.size)) tmp.length() else 0L
+        if (have == 0L) tmp.delete()
         var url = URL(app.apkUrl)
         var c: HttpURLConnection
         var hops = 0
@@ -93,6 +96,7 @@ object Installer {
             c.connectTimeout = 20000
             c.readTimeout = 60000
             c.setRequestProperty("User-Agent", "ShabanaStore")
+            if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
             val code = c.responseCode
             if (code in 300..399 && hops++ < 6) {
                 url = URL(url, c.getHeaderField("Location"))
@@ -103,11 +107,14 @@ object Installer {
             break
         }
         try {
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: app.size
-            var done = 0L
+            val resumed = c.responseCode == 206 && have > 0
+            if (!resumed) have = 0
+            val total = if (resumed) have + c.contentLengthLong.coerceAtLeast(0)
+                else (c.contentLengthLong.takeIf { it > 0 } ?: app.size)
+            var done = have
             var last = -1
             c.inputStream.use { input ->
-                tmp.outputStream().use { out ->
+                java.io.FileOutputStream(tmp, resumed).use { out ->
                     val buf = ByteArray(128 * 1024)
                     while (true) {
                         if (cancelRequested.remove(app.pkg)) { tmp.delete(); throw Cancelled() }
@@ -123,7 +130,7 @@ object Installer {
                 }
             }
             if (app.size > 0 && done != app.size) {
-                tmp.delete()
+                if (done > app.size) tmp.delete() // الجزء بايظ، نبدأ من الأول المرة الجاية
                 throw Exception(Store.t(ctx, "التنزيل اتقطع، جرّب تاني", "Download interrupted, try again"))
             }
         } finally {
